@@ -5,6 +5,8 @@ Technology, NIT Patna. Krishna Kumar (2253001), advisor Dr. Ayaz Ahmad.
 
 - `NITP_Thesis/` — LaTeX thesis (NITP template). Output: `NITP_Thesis/main.pdf`
 - `Beamer_Slides/` — Beamer presentation. Output: `Beamer_Slides/presentation.pdf`
+- `code/` — implementation: data pipeline, the four strategies, experiments,
+  FastAPI server, web demo and Modal deployment. See [code/README.md](code/README.md).
 
 ## Build
 

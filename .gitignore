@@ -13,3 +13,12 @@
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+
+# Python / experiment outputs
+__pycache__/
+*.pyc
+code/data/
+code/artifacts*/
+code/results*/
+code/*.log
+

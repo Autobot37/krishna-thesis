@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Recommender Demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --muted:#667085; --accent:#1f3b70; --line:#e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:18px 24px; }
+  header h1 { margin:0; font-size:20px; font-weight:600; }
+  header p { margin:4px 0 0; opacity:.8; font-size:13px; }
+  nav { display:flex; gap:4px; padding:12px 24px 0; border-bottom:1px solid var(--line); background:#fff; }
+  nav button { border:0; background:none; padding:10px 14px; font:inherit; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:20px 24px 60px; }
+  .bar { display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+  input { flex:1; min-width:220px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  .bar button, .chip { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  .hint { color:var(--muted); font-size:13px; margin:0 0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+  .poster { aspect-ratio:2/3; background:#dde3ec center/cover no-repeat; display:flex; align-items:flex-end; padding:8px; color:#45526b; font-size:12px; }
+  .poster.noimg { aspect-ratio:auto; height:44px; background:#e8edf5; }
+  .body { padding:10px 12px 12px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .title { font-weight:600; }
+  .meta { color:var(--muted); font-size:12px; }
+  .ov { font-size:12px; color:#475467; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .actions { margin-top:auto; display:flex; gap:6px; padding-top:6px; }
+  .actions button { flex:1; padding:6px; font-size:12px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; }
+  .actions button.liked { background:#e8eefb; border-color:var(--accent); color:var(--accent); }
+  .topics { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .chip { background:#fff; color:var(--accent); border:1px solid var(--accent); padding:8px 12px; }
+  .chip.on { background:var(--accent); color:#fff; }
+  .liked-list { font-size:13px; color:var(--muted); margin-bottom:12px; }
+  .err { color:#b42318; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Strategy Movie Recommender</h1>
+  <p>Semantic search · Two-tower recommendations · Similar movies · Topics</p>
+</header>
+<nav>
+  <button data-tab="search" class="on">Search</button>
+  <button data-tab="foryou">For you</button>
+  <button data-tab="similar">Similar</button>
+  <button data-tab="topics">Topics</button>
+</nav>
+<main>
+  <section id="search">
+    <div class="bar"><input id="q" placeholder="Describe a movie, e.g. a heist that goes badly wrong"><button id="go">Search</button></div>
+    <p class="hint">Finds movies by the meaning of their description (BGE encoder + FAISS).</p>
+  </section>
+  <section id="foryou" hidden>
+    <div class="bar"><input id="uid" type="number" min="0" placeholder="Known user index, e.g. 17"><button id="gou">Recommend</button></div>
+    <p class="hint">Or press ♥ on any movie card, then:</p>
+    <div class="liked-list" id="likedList">No liked movies yet.</div>
+    <div class="bar"><button id="gol">Recommend from my likes</button></div>
+  </section>
+  <section id="similar" hidden>
+    <div class="bar"><input id="title" placeholder="Find a movie by title"><button id="gos">Find</button></div>
+    <p class="hint">Pick a movie, then see “people who liked this also liked” (item–item similarity).</p>
+  </section>
+  <section id="topics" hidden>
+    <div class="topics" id="topicChips"></div>
+  </section>
+  <div id="status" class="hint"></div>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const liked = new Map();
+const IMG = "https://image.tmdb.org/t/p/w342";
+
+async function api(path, opts) {
+  $("#status").textContent = "Loading…"; $("#status").className = "hint";
+  try {
+    const r = await fetch(path, opts);
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    const j = await r.json(); $("#status").textContent = ""; return j;
+  } catch (e) { $("#status").textContent = "Error: " + e.message; $("#status").className = "hint err"; throw e; }
+}
+
+function render(list, note) {
+  $("#status").textContent = note || (list.length ? "" : "No results.");
+  $("#grid").innerHTML = "";
+  for (const m of list) {
+    const c = document.createElement("div"); c.className = "card";
+    const poster = m.poster_path ? `style="background-image:url('${IMG}${m.poster_path}')"` : "";
+    c.innerHTML = `<div class="poster ${m.poster_path ? "" : "noimg"}" ${poster}>${m.poster_path ? "" : "no poster"}</div>
+      <div class="body"><div class="title"></div>
+      <div class="meta">${m.year ?? ""} · ${(m.genres || []).slice(0,3).join(", ")}${m.score != null ? " · score " + m.score : ""}</div>
+      <div class="ov"></div>
+      <div class="actions"><button class="like">♥</button><button class="sim">Similar</button></div></div>`;
+    c.querySelector(".title").textContent = m.title;
+    c.querySelector(".ov").textContent = m.overview || "";
+    const lb = c.querySelector(".like");
+    if (liked.has(m.item)) lb.classList.add("liked");
+    lb.onclick = () => { liked.has(m.item) ? liked.delete(m.item) : liked.set(m.item, m.title);
+                         lb.classList.toggle("liked"); showLiked(); };
+    c.querySelector(".sim").onclick = () => showSimilar(m.item);
+    $("#grid").appendChild(c);
+  }
+}
+function showLiked() {
+  $("#likedList").textContent = liked.size ? "Liked: " + [...liked.values()].join(" · ") : "No liked movies yet.";
+}
+async function showSimilar(item) {
+  tab("similar");
+  const j = await api(`/similar?item=${item}&k=20`);
+  render(j.results, `Because you looked at “${j.item.title}”:`);
+}
+function tab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll("main section").forEach(s => s.hidden = s.id !== name);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab(b.dataset.tab); $("#grid").innerHTML = "";
+  if (b.dataset.tab === "topics") loadTopics(); });
+
+$("#go").onclick = async () => { const q = $("#q").value.trim(); if (!q) return;
+  render((await api(`/search?q=${encodeURIComponent(q)}&k=20`)).results); };
+$("#q").onkeydown = e => { if (e.key === "Enter") $("#go").click(); };
+$("#gou").onclick = async () => render((await api(`/recommend?user=${+$("#uid").value}&k=20`)).results);
+$("#gol").onclick = async () => { if (!liked.size) return;
+  render((await api("/recommend", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({liked:[...liked.keys()], k:20})})).results); };
+$("#gos").onclick = async () => { const q = $("#title").value.trim(); if (!q) return;
+  render((await api(`/movies?q=${encodeURIComponent(q)}&k=20`)).results, "Press “Similar” on a movie."); };
+$("#title").onkeydown = e => { if (e.key === "Enter") $("#gos").click(); };
+
+async function loadTopics() {
+  const j = await api("/topics");
+  const box = $("#topicChips"); box.innerHTML = "";
+  for (const t of j.topics) {
+    const b = document.createElement("button"); b.className = "chip";
+    b.textContent = `${t.label} (${t.size})`;
+    b.onclick = async () => { box.querySelectorAll(".chip").forEach(x => x.classList.remove("on")); b.classList.add("on");
+      render((await api(`/topics/${t.id}?k=40`)).results); };
+    box.appendChild(b);
+  }
+}
+</script>
+</body>
+</html>
