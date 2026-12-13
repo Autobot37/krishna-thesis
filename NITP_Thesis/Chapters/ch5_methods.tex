@@ -1,0 +1,320 @@
+\chapter{Methodology: Four Recommendation Strategies}
+\label{ch:methods}
+\lhead{Chapter \thechapter. \emph{Methodology}}
+
+This chapter explains how each of the four strategies works. We use the tools
+from Chapter~\ref{ch:background} and try to explain every step in plain words.
+
+\section{The Four Questions}
+The catalogue has about $N\approx45{,}000$ movies and $M\approx271{,}000$
+users. Each movie has a short text (title, genres, keywords and plot summary),
+and we have the ratings table $R$. The system answers four different
+questions:
+\begin{itemize}
+  \item \textbf{Semantic search:} ``Show me movies \emph{about} this'' --- the
+        user types a free-text description.
+  \item \textbf{Personalised recommendation:} ``What would \emph{I} like?'' ---
+        based on the user's own rating history.
+  \item \textbf{Similar movies:} ``Movies \emph{like} this one'' --- based on
+        what other viewers rated.
+  \item \textbf{Topics:} ``Let me \emph{browse} by theme'' --- groups of movies
+        that belong together.
+\end{itemize}
+
+%% ------------------------------------------------------------------
+\section{Strategy 1: Semantic Search}
+\label{sec:semantic}
+
+\subsection{Turning Text into Vectors}
+Normal keyword search only finds movies that contain the exact words of the
+query. If a user types ``a robbery that goes badly wrong'', keyword search may
+miss a film described as ``a heist that falls apart''. Semantic search fixes
+this by comparing \emph{meanings} instead of words.
+
+We use a ready-made Transformer model called \texttt{bge-small-en-v1.5}
+\citep{xiao2024} (Section~\ref{sec:transformer}). It reads any text and outputs
+a vector of 384 numbers. It was trained with contrastive learning
+(Section~\ref{sec:contrastive}), so texts with similar meanings get similar
+vectors. The process has two parts:
+\begin{itemize}
+  \item \textbf{Offline (once):} every movie text is turned into a vector and
+        stored.
+  \item \textbf{Online (per request):} the user's query is turned into a vector
+        in the same way.
+\end{itemize}
+All vectors are normalised to length 1.
+
+\subsection{Scoring by Cosine Similarity}
+The score of a movie $d$ for a query $q$ is simply their cosine similarity
+(Eq.~\ref{eq:cos}). Because the vectors are normalised, this is just the dot
+product:
+\begin{equation}
+  \mathrm{score}(q,d)=\vq\cdot\mathbf{d}.
+  \label{eq:sim}
+\end{equation}
+The movies with the highest scores are returned. Thanks to this, a heist
+thriller and a caper comedy can be found together even if they share no genre
+word.
+
+\subsection{Searching Fast with FAISS}
+\label{sec:faiss}
+Comparing the query with all 45{,}000 movies one by one costs about
+$45{,}000\times384\approx17$ million multiplications per query. That works, but
+it is wasteful. The FAISS library \citep{johnson2019} speeds this up with an
+\emph{inverted file} (IVF) index. The idea is like a library with shelves:
+\begin{enumerate}
+  \item \textbf{Build the shelves (once).} Group all movie vectors into
+        $n_{\mathrm{list}}=256$ clusters with $k$-means. Each cluster has a
+        centre point. Every movie is placed on the ``shelf'' of its nearest
+        centre.
+  \item \textbf{Search (per query).} First find the $n_{\mathrm{probe}}=16$
+        shelves whose centres are closest to the query, and then compare the
+        query only with the movies on those shelves:
+\end{enumerate}
+\begin{equation}
+  \text{candidates}(\vq)=\text{all movies on the } n_{\mathrm{probe}}
+  \text{ shelves nearest to } \vq .
+  \label{eq:ivf}
+\end{equation}
+So a query only looks at about $16/256\approx6\%$ of the catalogue.
+Figure~\ref{fig:ivf} shows the idea with six shelves.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[scale=0.95]
+  \fill[cgreen] (2.8,2.5) rectangle (5.6,5);
+  \fill[cgreen] (5.6,2.5) rectangle (8,5);
+  \draw[edge,thick] (0,0) rectangle (8,5);
+  \draw[edge,dashed] (2.8,0) -- (2.8,5);
+  \draw[edge,dashed] (5.6,0) -- (5.6,5);
+  \draw[edge,dashed] (0,2.5) -- (8,2.5);
+  \pgfmathsetseed{7}
+  \foreach \i in {1,...,90}{
+    \pgfmathsetmacro{\px}{0.15+rnd*7.7}
+    \pgfmathsetmacro{\py}{0.15+rnd*4.7}
+    \fill[blue!60!black,opacity=0.6] (\px,\py) circle (1.3pt);
+  }
+  \foreach \cx/\cy in {1.4/1.2,4.2/1.3,6.8/1.2,1.4/3.8,4.2/3.7,6.8/3.8}{
+    \draw[very thick,red!70!black] (\cx-0.15,\cy-0.15) -- (\cx+0.15,\cy+0.15);
+    \draw[very thick,red!70!black] (\cx-0.15,\cy+0.15) -- (\cx+0.15,\cy-0.15);
+  }
+  \node[star,star points=5,fill=orange,draw=black,minimum size=5mm,inner sep=0pt] (q) at (5.4,3.3) {};
+  \node[font=\small,anchor=west] at (5.6,3.05) {query $\vq$};
+  \node[font=\small,align=left,anchor=west] at (8.3,4.2) {\textcolor{red!70!black}{$\times$} shelf centre};
+  \node[font=\small,align=left,anchor=west] at (8.3,3.5) {\textcolor{blue!60!black}{$\bullet$} movie vector};
+  \node[font=\small,align=left,anchor=west] at (8.3,2.8) {\colorbox{cgreen}{\phantom{x}} shelves searched};
+\end{tikzpicture}
+\caption{IVF search with 6 shelves, of which the 2 nearest to the query are
+searched.}
+\label{fig:ivf}
+\end{figure}
+
+The price is a small chance of missing a good movie that sits on a shelf we did
+not search. Searching more shelves gives better results but is slower;
+searching all shelves is the same as the exact search. For 45{,}000 movies this
+simple index fits easily in memory and is built in seconds.
+
+%% ------------------------------------------------------------------
+\section{Strategy 2: The Two-Tower Model}
+\label{sec:twotower}
+
+\subsection{The Idea}
+Semantic search knows nothing about the user. For personal recommendations we
+use the ratings. The \emph{two-tower model} \citep{yi2019} is a neural version
+of matrix factorisation (Section~\ref{sec:math}). It has two small neural
+networks, called towers:
+\begin{itemize}
+  \item the \textbf{user tower} turns information about a user (which movies
+        they rated, which genres they like) into a 64-number vector $\vu$;
+  \item the \textbf{movie tower} turns information about a movie (its id, its
+        text vector, genres, popularity) into a 64-number vector $\vv$.
+\end{itemize}
+The match between a user and a movie is the cosine of their two vectors:
+\begin{equation}
+  \mathrm{score}(u,i)=\vu_u\cdot\vv_i .
+  \label{eq:twotower}
+\end{equation}
+If the user would like the movie, the two vectors should point in the same
+direction. Each tower is an MLP with two hidden ReLU layers (Eq.~\ref{eq:mlp}),
+and both outputs are normalised (Figure~\ref{fig:twotower}). Because the scores
+are cosines again, we can reuse exactly the same FAISS search as above.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[node distance=0.55cm]
+  \node[box,fill=cblue,text width=4.4cm] (uf) {\textbf{User information}\\\footnotesize user id, favourite genres,\\ rating habits};
+  \node[box,fill=cpurple,text width=4.4cm,below=of uf] (um) {\textbf{User MLP}\\\footnotesize 2 hidden layers (ReLU) $\to$ 64};
+  \node[box,fill=cgreen,text width=4.4cm,below=of um] (ue) {\textbf{User vector $\vu$} (64 numbers)};
+  \node[box,fill=cblue,text width=4.4cm,right=2cm of uf] (if) {\textbf{Movie information}\\\footnotesize movie id, text vector,\\ genres, popularity};
+  \node[box,fill=cpurple,text width=4.4cm,below=of if] (im) {\textbf{Movie MLP}\\\footnotesize 2 hidden layers (ReLU) $\to$ 64};
+  \node[box,fill=cgreen,text width=4.4cm,below=of im] (ie) {\textbf{Movie vector $\vv$} (64 numbers)};
+  \node[box,fill=cyellow,text width=6cm,below=1cm of $(ue)!0.5!(ie)$] (s) {\textbf{Score} $=\vu\cdot\vv$\\\footnotesize high score = good recommendation};
+  \draw[arr] (uf)--(um); \draw[arr] (um)--(ue); \draw[arr] (if)--(im); \draw[arr] (im)--(ie);
+  \draw[arr] (ue.south)--(s); \draw[arr] (ie.south)--(s);
+  \node[font=\small\bfseries,above=0.1cm of uf] {User tower (online)};
+  \node[font=\small\bfseries,above=0.1cm of if] {Movie tower (offline)};
+\end{tikzpicture}
+\caption{The two-tower model. Movie vectors are computed in advance; for each
+request only the user tower runs, followed by one fast search.}
+\label{fig:twotower}
+\end{figure}
+
+\subsection{Training: Getting the Order Right}
+\label{sec:bpr}
+We do not try to predict the exact star rating. The app shows a short list, so
+what matters is that liked movies are ranked \emph{above} other movies. The
+\emph{BPR} method \citep{rendle2009} expresses this simply: for a user, take a
+movie they rated ($i$) and a random movie they did not ($j$); the model should
+give $i$ a higher score than $j$. The loss is
+\begin{equation}
+  \mathcal{L}_{\mathrm{BPR}}=-\ln\sigma\big(\mathrm{score}(u,i)-\mathrm{score}(u,j)\big),
+  \label{eq:bpr}
+\end{equation}
+where $\sigma$ is the sigmoid. If $i$ is already well above $j$ the loss is
+almost zero, so the model focuses on the pairs it still gets wrong.
+
+\subsection{Training with In-Batch Negatives}
+\label{sec:sampled-softmax}
+In practice we train in a slightly more efficient way \citep{yi2019}. A
+mini-batch contains many (user, liked movie) pairs. For each user, its own
+liked movie is the correct answer, and the liked movies of the \emph{other}
+users in the batch are treated as wrong answers. The model then solves a
+softmax ``pick the right movie'' task (Eq.~\ref{eq:softmax}). This gives many
+negatives for free.
+
+There is one catch: popular movies appear in many batches, so they are used as
+``wrong answers'' far too often, and the model would learn to push them down
+unfairly. To fix this, each movie's score is reduced by a small amount that
+depends on how often it appears (its log-frequency) before the softmax. This is
+called the \emph{sampling-bias correction}, and it lets the model learn real
+taste instead of just popularity.
+
+\subsection{Using the Model}
+After training, all 45{,}000 movie vectors are computed once and put in a FAISS
+index. When a user asks for recommendations, we run the small user tower once
+and do one fast search. A brand-new movie with no ratings can still get a
+vector from its text and genres, so it can still be recommended. This helps
+with the cold-start problem. Because this model learns from \emph{ratings}, a
+cult horror film and a serious drama end up far apart even if their plot
+summaries sound similar --- something semantic search alone cannot see.
+
+%% ------------------------------------------------------------------
+\section{Strategy 3: Item--Item Similarity}
+\label{sec:itemitem}
+
+\subsection{The Idea}
+``People who liked \emph{this} movie also liked \dots'' Item--item filtering
+\citep{sarwar2001} compares movies by \emph{who} rated them. Two movies are
+similar if the same users gave them similar ratings. This works better than
+comparing users, because a popular movie has thousands of ratings while a
+single user has only a few, so movie-to-movie comparisons are more reliable.
+The results also change slowly, so they can be computed once and simply looked
+up later.
+
+\subsection{Cosine Similarity with Shrinkage}
+Each movie $i$ has a column of ratings $\mathbf{r}_i$ (one entry per user). The
+similarity of two movies is the cosine of their columns, using only the users
+who rated both:
+\begin{equation}
+  \mathrm{sim}(i,j)=\frac{\sum_{u\text{ rated both}}r_{ui}\,r_{uj}}
+  {\sqrt{\sum_{u}r_{ui}^2}\,\sqrt{\sum_{u}r_{uj}^2}} .
+  \label{eq:itemcos}
+\end{equation}
+There is a problem with rare movies. If two obscure films were rated by the
+same three fans, their cosine can be a perfect 1.0, which beats well-known pairs
+supported by thousands of people. To fix this we \emph{shrink} the similarity
+when it is based on few people. If $n$ users rated both movies,
+\begin{equation}
+  \widetilde{\mathrm{sim}}(i,j)=\mathrm{sim}(i,j)\times\frac{n}{n+\lambda},
+  \qquad\lambda=10 .
+  \label{eq:shrink}
+\end{equation}
+With 3 shared users the similarity is multiplied by $3/13\approx0.23$; with
+1{,}000 shared users it is multiplied by $1000/1010\approx0.99$, so it hardly
+changes. In other words: we trust a similarity only when there is enough
+evidence for it.
+
+\subsection{Neighbour Lists and Personal Scores}
+For each movie we keep only its $K=50$ most similar movies. These lists power
+the ``because you watched'' feature. The same lists can also give a personal
+score for a movie $i$ the user has not seen: take the user's ratings of the
+neighbours of $i$, and average them, weighting each rating by how similar that
+neighbour is to $i$:
+\begin{equation}
+  \mathrm{score}(u,i)=\frac{\sum_{j}\widetilde{\mathrm{sim}}(i,j)\,r_{uj}}
+  {\sum_{j}|\widetilde{\mathrm{sim}}(i,j)|},
+  \label{eq:aggregate}
+\end{equation}
+where $j$ runs over the neighbours of $i$ that the user has rated. This is like
+a vote where more similar movies get a louder voice. A nice side effect is that
+every recommendation can be explained: ``we recommend this because you liked
+$X$ and $Y$''.
+
+Computing all pairs looks expensive, but most of the rating table is empty, so
+a sparse matrix product does the job quickly, and keeping only 50 neighbours per
+movie means storing about 2.25 million numbers.
+
+%% ------------------------------------------------------------------
+\section{Strategy 4: Topics with $K$-Means}
+\label{sec:topics}
+
+\subsection{Grouping Movies by Theme}
+Sometimes users do not know what they want and just want to browse. For this we
+group the movies into themes. We already have a vector for every movie from
+semantic search, and similar movies already sit close together. So we simply
+cluster these vectors with \emph{$K$-means}, which looks for $K$ groups such
+that each movie is close to the centre of its group:
+\begin{equation}
+  \min\ \sum_{k=1}^{K}\ \sum_{\text{movie } i \text{ in group } k}
+  \|\vz_i-\boldsymbol{\mu}_k\|^2 ,
+  \label{eq:kmeans}
+\end{equation}
+where $\boldsymbol{\mu}_k$ is the centre (average) of group $k$.
+
+The standard algorithm, by \citet{lloyd1982}, is easy to describe:
+\begin{enumerate}
+  \item Pick $K$ starting centres (we use the smart $k$-means++ start
+        \citep{arthur2007}, which spreads them out).
+  \item \textbf{Assign:} put every movie in the group of its nearest centre.
+  \item \textbf{Update:} move each centre to the average of its movies.
+  \item Repeat steps 2--3 until nothing changes.
+\end{enumerate}
+Because we cluster meaning-vectors and not raw words, two space-opera plots
+that use completely different words still land in the same group.
+
+\subsection{Choosing $K$ and Naming the Groups}
+We must choose the number of groups $K$. Too few gives vague themes; too many
+gives tiny groups. Two simple checks help: the \emph{elbow} method (where
+adding more groups stops helping much) and the \emph{silhouette score}
+\citep{rousseeuw1987}, which is high when movies are close to their own group
+and far from other groups. We use $K=8$, so every theme is large enough to
+browse. Each group is then named by looking at its most common genres and
+keywords. On a sample of 2{,}400 movies, for example, groups such as
+\emph{Science Fiction / War / Action}, \emph{Thriller / Crime} and
+\emph{Documentary / Music} appeared on their own, without any labels being
+given to the algorithm.
+
+%% ------------------------------------------------------------------
+\section{Comparing the Four Strategies}
+Table~\ref{tab:strategies} summarises the four strategies. They complement each
+other: two use content and two use ratings, two are learned and two are
+pre-computed, and all of them are based on cosine similarity.
+
+\begin{table}[!htb]
+\centering
+\caption{Comparison of the four strategies.}
+\label{tab:strategies}
+\small
+\begin{tabularx}{\textwidth}{@{}lXXXX@{}}
+\toprule
+ & Semantic search & Two-tower & Item--item & Topics \\
+\midrule
+Uses        & text & ratings + content & ratings & text \\
+Answers     & ``movies about $q$'' & ``for me'' & ``like $X$'' & ``browse theme'' \\
+How built   & ready-made model & trained & counting & clustering \\
+Personal?   & no & yes & yes (Eq.~\ref{eq:aggregate}) & no \\
+New movies  & yes & yes, from content & no & yes \\
+Explainable & partly & no & yes & yes \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,62 @@
+\chapter{Introduction}
+\label{ch:intro}
+\lhead{Chapter \thechapter. \emph{Introduction}}
+
+\section{Motivation}
+Streaming platforms offer tens of thousands of films, far more than any viewer
+can examine. Recommender systems close this gap by ranking a catalogue for a
+particular person at a particular moment, and they are now a core part of
+products such as video streaming, e-commerce and music services
+\citep{ricci2015}. Their value is easy to see: a list that matches a viewer's
+taste reduces search effort, raises satisfaction, and exposes films the viewer
+would never have found alone.
+
+Modern platforms rarely rely on a single retrieval strategy, because no single
+signal captures everything a viewer is looking for. Consider two users. The
+first types the query \emph{``mind-bending science fiction with an unreliable
+narrator''}. This is a \emph{content} need: it refers to plot, tone and
+narrative device, and no amount of rating statistics can answer it directly. The
+second user has just finished three crime dramas and opens the application
+without typing anything. This is a \emph{collaborative} need: the best signal is
+what other people with a similar history went on to enjoy, and the text of
+movie descriptions alone cannot answer it. A third user may simply want to
+browse, without a query or an account. A recommender that wants to serve all
+three must combine several strategies.
+
+\section{Problem Statement}
+The goal of this thesis is to build a movie recommendation system that
+\begin{enumerate}[label=(\alph*)]
+  \item answers free-text, query-time content needs over a catalogue of about
+        45{,}000 movies;
+  \item produces personalised recommendations from 26 million explicit ratings
+        given by about 271{,}000 users, despite a rating matrix that is 99.8\%
+        empty;
+  \item offers explainable ``because you watched $X$'' lists;
+  \item organises the catalogue into browsable themes without manual labels; and
+  \item serves all of the above with low latency from one simple, cheap and
+        scalable deployment.
+\end{enumerate}
+
+\section{Research Questions}
+The work is guided by the following research questions.
+\begin{description}[leftmargin=1.2cm, style=nextline]
+  \item[RQ1] How can a text model find movies that match the \emph{meaning} of a
+  free-text query, quickly?
+  \item[RQ2] How can a neural network learn what a user likes from very few
+  ratings, without just recommending the most popular films?
+  \item[RQ3] How can ``people who liked this also liked'' lists be made reliable
+  for rarely rated movies, and still be easy to explain?
+  \item[RQ4] Can movies be grouped into sensible themes automatically, and how
+  many themes should there be?
+  \item[RQ5] How can all four strategies run together in one simple web
+  service?
+\end{description}
+
+\section{Thesis Outline}
+Chapter~\ref{ch:background} explains the basic ideas (vectors, neural networks,
+Transformers) and reviews related work.
+Chapter~\ref{ch:data} describes the dataset and the pre-processing pipeline.
+Chapter~\ref{ch:methods} explains how the four strategies work.
+Chapter~\ref{ch:system} presents the serving architecture.
+Chapter~\ref{ch:eval} discusses evaluation and limitations, and
+Chapter~\ref{ch:conclusion} concludes and outlines future work.

@@ -1,0 +1,791 @@
+%% ============================================================
+%%  Beamer presentation: A Multi-Strategy Movie Recommendation System
+%%  Krishna Kumar  |  Advisor: Dr. Ayaz Ahmad  |  NIT Patna
+%%  Compile: pdflatex presentation.tex  (twice)
+%% ============================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\definecolor{nitblue}{HTML}{1F3B70}
+\definecolor{nitgold}{HTML}{B8892E}
+\setbeamercolor{structure}{fg=nitblue}
+\setbeamercolor{palette primary}{bg=nitblue,fg=white}
+\setbeamercolor{palette secondary}{bg=nitblue!85!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=nitblue!70!black,fg=white}
+\setbeamercolor{frametitle}{bg=nitblue,fg=white}
+\setbeamercolor{block title}{bg=nitblue,fg=white}
+\setbeamercolor{block body}{bg=nitblue!6}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+
+\definecolor{cblue}{HTML}{DCEBFA}
+\definecolor{cgreen}{HTML}{DDF3E4}
+\definecolor{cyellow}{HTML}{FDF3D2}
+\definecolor{cpurple}{HTML}{ECE6F8}
+\definecolor{cgray}{HTML}{F1F3F5}
+\definecolor{edge}{HTML}{55657A}
+\tikzset{
+  box/.style={draw=edge, rounded corners=3pt, align=center, minimum height=0.9cm, font=\footnotesize, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, draw=edge, thick},
+  neuron/.style={circle, draw=edge, fill=cblue, minimum size=5mm, inner sep=0pt},
+}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vu}{\mathbf{u}}
+\newcommand{\vv}{\mathbf{v}}
+\newcommand{\vq}{\mathbf{q}}
+
+\title[Multi-Strategy Movie Recommender]{A Multi-Strategy Movie Recommendation System}
+\subtitle{Semantic Search, Two-Tower CF, Item--Item Similarity \& Topic Modeling}
+\author[Krishna Kumar]{\textbf{Krishna Kumar}\\[2pt]{\small Advisor: \textbf{Dr.\ Ayaz Ahmad}}}
+\institute[NIT Patna]{Department of Mathematics and Computing Technology\\National Institute of Technology Patna}
+\date{Dual Degree (B.Tech.\ + M.Tech.) Thesis Presentation \quad December 2026}
+\titlegraphic{\includegraphics[height=1.6cm]{logo.jpeg}}
+
+
+
+\begin{document}
+
+%% 1 ------------------------------------------------------------
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+%% 2 ------------------------------------------------------------
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+%% ============================================================
+\section{Introduction}
+
+\begin{frame}{Motivation}
+  \begin{columns}[T]
+  \begin{column}{0.55\textwidth}
+  \begin{itemize}
+    \item Streaming apps have tens of thousands of films --- too many to look
+          through.
+    \item People look for movies in \textbf{different ways}:
+    \begin{itemize}
+      \item \emph{Describe it}: ``mind-bending sci-fi with an unreliable narrator''
+      \item \emph{Based on my taste}: ``I just watched three crime dramas''
+      \item \emph{Just browse}: no query, no account
+    \end{itemize}
+    \item One method cannot handle all of these.
+  \end{itemize}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+  \begin{block}{Idea of this thesis}
+  Build \textbf{four simple methods}, one for each need, that all use the same
+  tool --- \textbf{cosine similarity} between vectors --- and run them in
+  \textbf{one web service}.
+  \end{block}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Goal \& Research Questions}
+  Build a recommender for \textbf{$\sim$45{,}000 movies} and \textbf{26M ratings} that can:
+  \begin{enumerate}
+    \item find movies from a typed description,
+    \item give personal suggestions, even though \textbf{99.8\%} of the rating table is empty,
+    \item explain ``because you watched $X$'',
+    \item group movies into themes automatically,
+    \item run everything fast and cheaply.
+  \end{enumerate}
+  \vspace{2mm}
+  \begin{block}{Research questions}
+  \small
+  \textbf{RQ1} search by meaning, fast \quad
+  \textbf{RQ2} learn taste without just picking popular films \quad
+  \textbf{RQ3} reliable, explainable ``similar movies'' \quad
+  \textbf{RQ4} automatic themes \quad
+  \textbf{RQ5} one simple service
+  \end{block}
+\end{frame}
+
+%% ============================================================
+\section{Background}
+
+\begin{frame}{Vectors and Cosine Similarity}
+  \begin{columns}[c]
+  \begin{column}{0.55\textwidth}
+  \begin{itemize}
+    \item Every movie, user and query becomes a \textbf{vector} (a list of
+          numbers) --- like coordinates on a ``map of movies''.
+    \item Similar things sit close together.
+  \end{itemize}
+  \[
+    \cos(\vu,\vv)=\frac{\vu\cdot\vv}{\|\vu\|\,\|\vv\|}
+  \]
+  \begin{block}{Example (action, romance, comedy)}
+  \small
+  Thriller $(0.9,0.1,0.1)$ vs.\ war film $(0.8,0.2,0.0)$: $\cos\approx0.98$\\
+  Thriller vs.\ rom-com $(0.1,0.8,0.7)$: $\cos\approx0.22$
+  \end{block}
+  \small $+1$ = same direction, $0$ = unrelated.
+  \end{column}
+  \begin{column}{0.42\textwidth}
+  \centering
+  \begin{tikzpicture}[scale=1.5]
+    \draw[edge,thick] (0,0) circle (1);
+    \draw[arr,blue!70!black] (0,0) -- (40:1) node[above right]{$\vu$};
+    \draw[arr,red!70!black] (0,0) -- (100:1) node[above left]{$\vv$};
+    \draw (40:0.3) arc (40:100:0.3);
+    \node at (70:0.45) {\scriptsize$\theta$};
+    \node[font=\scriptsize] at (0,-1.25) {small angle = similar};
+  \end{tikzpicture}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Neural Networks in One Slide}
+  \begin{columns}[c]
+  \begin{column}{0.48\textwidth}
+  \small
+  \textbf{Neuron:} multiply inputs by weights, add them up, apply a ``bend'':
+  \ $y=\phi(w_1x_1+\dots+w_nx_n+b)$\\[1mm]
+  \textbf{ReLU} $=\max(0,z)$ is the usual bend.
+  \vspace{1mm}
+  \begin{tikzpicture}
+  \begin{axis}[width=6.4cm,height=3.6cm,xmin=-4,xmax=4,ymin=-1.2,ymax=2.2,
+    axis lines=middle,samples=100,legend style={font=\tiny,at={(0.02,0.98)},anchor=north west},
+    tick label style={font=\tiny}]
+  \addplot[thick,blue!70!black,domain=-4:4]{1/(1+exp(-x))};
+  \addplot[thick,red!70!black,dashed,domain=-4:4]{tanh(x)};
+  \addplot[thick,green!50!black,domain=-4:4]{max(0,x)};
+  \legend{sigmoid,tanh,ReLU}
+  \end{axis}
+  \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \centering
+  \begin{tikzpicture}[x=1.4cm,y=0.6cm]
+    \foreach \i in {1,...,4} \node[neuron,fill=cgray] (I\i) at (0,-\i) {};
+    \foreach \i in {1,...,5} \node[neuron] (H\i) at (1,-\i+0.5) {};
+    \foreach \i in {1,...,5} \node[neuron] (G\i) at (2,-\i+0.5) {};
+    \foreach \i in {1,...,3} \node[neuron,fill=cgreen] (O\i) at (3,-\i-0.5) {};
+    \foreach \i in {1,...,4} \foreach \j in {1,...,5} \draw[edge!50] (I\i) -- (H\j);
+    \foreach \i in {1,...,5} \foreach \j in {1,...,5} \draw[edge!50] (H\i) -- (G\j);
+    \foreach \i in {1,...,5} \foreach \j in {1,...,3} \draw[edge!50] (G\i) -- (O\j);
+    \node[font=\tiny] at (0,0.2) {input};
+    \node[font=\tiny] at (1,0.8) {layer 1};
+    \node[font=\tiny] at (2,0.8) {layer 2};
+    \node[font=\tiny] at (3,-0.4) {vector};
+  \end{tikzpicture}\\
+  {\scriptsize An MLP = layers of neurons. Each ``tower'' in our model looks like this.}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{How a Network Learns}
+  \begin{columns}[c]
+  \begin{column}{0.55\textwidth}
+  \begin{enumerate}
+    \item \textbf{Predict} an output.
+    \item \textbf{Measure the error} with a loss function.
+    \item \textbf{Find the direction} that lowers the error (the gradient).
+    \item \textbf{Take a small step}:
+          weight $\leftarrow$ weight $-\ \eta\times$ gradient.
+    \item Repeat many times.
+  \end{enumerate}
+  \vspace{2mm}
+  \small
+  \textbf{Back-propagation} computes all gradients at once (PyTorch does it for us).\\
+  \textbf{Adam} picks a good step size for each weight.
+  \end{column}
+  \begin{column}{0.42\textwidth}
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[width=6cm,height=4.4cm,xmin=-3,xmax=3,ymin=0,ymax=9.5,axis lines=left,
+    xlabel={\scriptsize weight},ylabel={\scriptsize error},ticks=none,samples=100,domain=-3:3]
+  \addplot[thick,blue!70!black]{x^2};
+  \addplot[only marks,mark=*,red!70!black] coordinates {(2.8,7.84) (2.0,4) (1.2,1.44) (0.6,0.36) (0.2,0.04)};
+  \end{axis}
+  \end{tikzpicture}\\
+  {\scriptsize Like walking downhill in fog: always step where the ground slopes down.}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Transformers: Models That Read Text}
+  \begin{columns}[c]
+  \begin{column}{0.56\textwidth}
+  \begin{itemize}
+    \item Key idea: \textbf{attention} --- each word looks at all other words
+          and decides which ones matter.
+    \item In ``a story told by an \emph{unreliable} narrator'', the word
+          ``narrator'' pays attention to ``unreliable''.
+    \item We use the ready-made \texttt{bge-small-en-v1.5} model: 12 blocks.
+    \item Output: \textbf{384 numbers} that capture the meaning of the whole text.
+  \end{itemize}
+  \end{column}
+  \begin{column}{0.4\textwidth}
+  \centering
+  \begin{tikzpicture}[node distance=0.25cm]
+    \node[box,fill=cgray,minimum width=3.6cm,minimum height=0.6cm] (in) {Words + positions};
+    \node[box,fill=cblue,minimum width=3.6cm,minimum height=0.6cm,above=of in] (mha) {Attention};
+    \node[box,fill=cgray,minimum width=3.6cm,minimum height=0.5cm,above=of mha] (l1) {Add \& Norm};
+    \node[box,fill=cgreen,minimum width=3.6cm,minimum height=0.6cm,above=of l1] (ff) {Small MLP};
+    \node[box,fill=cgray,minimum width=3.6cm,minimum height=0.5cm,above=of ff] (l2) {Add \& Norm};
+    \node[box,fill=cyellow,minimum width=3.6cm,minimum height=0.6cm,above=0.5cm of l2] (p) {Average $\to$ 384 numbers};
+    \draw[arr] (in)--(mha); \draw[arr] (mha)--(l1); \draw[arr] (l1)--(ff); \draw[arr] (ff)--(l2); \draw[arr] (l2)--(p);
+    \node[draw=edge,dotted,thick,inner sep=3pt,fit=(mha)(l2),label={[font=\scriptsize]left:$\times12$}] {};
+  \end{tikzpicture}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Contrastive Learning: Teaching ``Similar Meaning''}
+  \begin{columns}[c]
+  \begin{column}{0.5\textwidth}
+  \begin{itemize}
+    \item Show the model a \textbf{matching pair}:\\
+          {\small ``a heist gone wrong'' $\leftrightarrow$ ``robbers plan the perfect crime''}
+    \item and many \textbf{non-matching} texts.
+    \item Reward it when the matching pair gets the \textbf{highest} cosine.
+    \item Trick: the other examples in the same batch are free ``wrong answers''.
+  \end{itemize}
+  \small Scores are turned into probabilities with \textbf{softmax}; a small
+  temperature $\tau$ makes the winner stand out (right).
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \begin{tikzpicture}
+  \begin{axis}[ybar,bar width=5pt,width=7cm,height=4.6cm,
+    symbolic x coords={0.9,0.7,0.5,0.3},xtick=data,ymin=0,ymax=1.05,
+    xlabel={\scriptsize cosine score},ylabel={\scriptsize probability},
+    legend style={font=\tiny,at={(0.98,0.97)},anchor=north east},
+    tick label style={font=\tiny},enlarge x limits=0.2]
+  \addplot[fill=cblue,draw=edge] coordinates {(0.9,0.329) (0.7,0.270) (0.5,0.221) (0.3,0.181)};
+  \addplot[fill=cgreen,draw=edge] coordinates {(0.9,0.865) (0.7,0.117) (0.5,0.016) (0.3,0.002)};
+  \addplot[fill=cyellow,draw=edge] coordinates {(0.9,0.982) (0.7,0.018) (0.5,0.0003) (0.3,0.0)};
+  \legend{$\tau{=}1$,$\tau{=}0.1$,$\tau{=}0.05$}
+  \end{axis}
+  \end{tikzpicture}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Types of Recommender Systems}
+  \centering
+  \begin{tikzpicture}[level distance=1.3cm,
+    level 1/.style={sibling distance=4.6cm},
+    level 2/.style={sibling distance=2.3cm},
+    every node/.style={box,fill=cblue,minimum height=0.7cm,font=\scriptsize,text width=2cm},
+    edge from parent/.style={draw=edge,thick}]
+  \node[fill=cyellow,text width=2.8cm] {Recommender systems}
+    child {node {Content-based\\\tiny ``similar content''}
+       child {node[fill=cgreen] {keyword search}}
+       child {node[fill=cgreen] {\textbf{search by meaning}}}}
+    child {node {Collaborative\\\tiny ``similar people''}
+       child {node[fill=cgreen] {\textbf{item--item}}}
+       child {node[fill=cgreen] {\textbf{two-tower}}}}
+    child {node {Hybrid / other}
+       child {node[fill=cgreen] {mixing scores}}
+       child {node[fill=cgreen] {\textbf{topics \& browse}}}};
+  \end{tikzpicture}
+  \vspace{2mm}
+
+  {\small Bold = methods built in this thesis. Main problems: new users/movies
+  have no ratings (\emph{cold start}), most ratings are missing, popular films
+  dominate.}
+\end{frame}
+
+\begin{frame}{Related Work}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lccccX@{}}
+  \toprule
+  Approach & Uses text & Uses ratings & Explains & New movies & Note \\
+  \midrule
+  Keyword search             & \checkmark & -- & \checkmark & \checkmark & exact words only \\
+  Item-based CF (Sarwar 2001) & -- & \checkmark & \checkmark & -- & simple, robust \\
+  Matrix factorisation (Koren 2009) & -- & \checkmark & -- & -- & hidden taste factors \\
+  NCF (He 2017)              & -- & \checkmark & -- & -- & neural scorer \\
+  Two-tower (Yi 2019)        & (\checkmark) & \checkmark & -- & (\checkmark) & fast to search \\
+  SBERT / DPR (2019--20)     & \checkmark & -- & -- & \checkmark & search by meaning \\
+  \textbf{This thesis}       & \checkmark & \checkmark & \checkmark & \checkmark & 4 methods, 1 service \\
+  \bottomrule
+  \end{tabularx}
+\end{frame}
+
+%% ============================================================
+\section{Data}
+
+\begin{frame}{Dataset: TheMoviesDataset}
+  \begin{columns}[c]
+  \begin{column}{0.55\textwidth}
+  \small
+  \begin{tabular}{@{}lr@{}}
+  \toprule
+  File & Rows \\
+  \midrule
+  \texttt{movies\_metadata.csv} & 45{,}466 \\
+  \texttt{keywords.csv} & 46{,}419 \\
+  \texttt{links.csv} & MovieLens$\leftrightarrow$TMDB ids \\
+  \texttt{ratings.csv} & 26{,}024{,}289 \\
+  \bottomrule
+  \end{tabular}
+
+  \vspace{2mm}
+  270{,}896 users, ratings 0.5--5 stars.\\[1mm]
+  Only \textbf{about 2 in every 1{,}000} cells of the user $\times$ movie
+  table are filled (0.21\%).
+  \end{column}
+  \begin{column}{0.43\textwidth}
+  \begin{tikzpicture}
+  \begin{axis}[width=6.2cm,height=4.2cm,xmin=1,xmax=100,ymin=0,ymax=105,
+    xlabel={\scriptsize movies, most popular first},ylabel={\scriptsize \# ratings},
+    axis lines=left,samples=100,domain=1:100,tick label style={font=\tiny}]
+  \addplot[thick,blue!70!black,fill=cblue] {100*exp(-0.09*(x-1))} \closedcycle;
+  \node[font=\scriptsize] at (axis cs:12,85) {few hits};
+  \node[font=\scriptsize] at (axis cs:55,25) {many rare films};
+  \end{axis}
+  \end{tikzpicture}\\
+  {\tiny rough shape: a few films get most ratings}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Cleaning the Data}
+  \centering
+  \begin{tikzpicture}[node distance=0.35cm and 0.3cm]
+    \node[box,fill=cblue,text width=2.2cm] (m) {metadata};
+    \node[box,fill=cblue,text width=2.2cm,right=of m] (k) {keywords};
+    \node[box,fill=cblue,text width=2.2cm,right=of k] (l) {links};
+    \node[box,fill=cblue,text width=2.2cm,right=of l] (r) {ratings};
+    \node[box,fill=cgray,text width=10.6cm,below=0.7cm of $(k)!0.5!(l)$] (c) {fix bad ids \textbullet\ read genre/keyword lists \textbullet\ remove duplicates \textbullet\ join the files \textbullet\ number users \& movies};
+    \node[box,fill=cgreen,text width=4.6cm,below=0.7cm of c.south west,anchor=north west] (cat) {Movie table\\$\to$ one text per movie};
+    \node[box,fill=cgreen,text width=4.6cm,below=0.7cm of c.south east,anchor=north east] (int) {Ratings table\\$\to$ split by time: past = train, recent = test};
+    \foreach \n in {m,k,l,r} \draw[arr] (\n.south) -- (\n.south |- c.north);
+    \draw[arr] (cat.north |- c.south) -- (cat.north);
+    \draw[arr] (int.north |- c.south) -- (int.north);
+  \end{tikzpicture}
+
+  \vspace{3mm}
+  \small Text per movie: \texttt{Title. Genres. Overview. Keywords.}
+\end{frame}
+
+%% ============================================================
+\section{Methodology}
+
+\begin{frame}{Four Methods at a Glance}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lXXXX@{}}
+  \toprule
+   & \textbf{Semantic search} & \textbf{Two-tower} & \textbf{Item--item} & \textbf{Topics} \\
+  \midrule
+  Uses        & text & ratings + content & ratings & text \\
+  Answers     & ``movies about $q$'' & ``for me'' & ``like $X$'' & ``browse a theme'' \\
+  How         & text model + FAISS & two small neural nets & counting co-ratings & $K$-means groups \\
+  Personal?   & no & yes & yes & no \\
+  New movies  & yes & yes, from content & no & yes \\
+  Explainable & partly & no & yes & yes \\
+  \bottomrule
+  \end{tabularx}
+
+  \vspace{3mm}
+  \begin{block}{What they share}
+  All four compare vectors with \textbf{cosine similarity}.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Method 1: Semantic Search}
+  \begin{itemize}
+    \item Keyword search misses ``a heist that falls apart'' when you type
+          ``a robbery that goes wrong''. We compare \textbf{meanings} instead.
+    \item \textbf{Once:} turn every movie text into a vector with the BGE model.
+    \item \textbf{Per search:} turn the query into a vector the same way.
+    \item Score = cosine of query and movie vectors; show the highest.
+  \end{itemize}
+  \vspace{3mm}
+  \centering
+  \begin{tikzpicture}[node distance=0.3cm]
+    \node[box,fill=cblue,text width=1.9cm] (a) {Query text};
+    \node[box,fill=cpurple,text width=1.9cm,right=of a] (b) {BGE model\\\tiny $\to$ vector};
+    \node[box,fill=cpurple,text width=2cm,right=of b] (c) {Pick nearest shelves};
+    \node[box,fill=cpurple,text width=1.9cm,right=of c] (d) {Compare movies there};
+    \node[box,fill=cgreen,text width=1.9cm,right=of d] (e) {Top-$k$ results};
+    \draw[arr] (a)--(b); \draw[arr] (b)--(c); \draw[arr] (c)--(d); \draw[arr] (d)--(e);
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Searching Fast with FAISS}
+  \begin{columns}[c]
+  \begin{column}{0.5\textwidth}
+  Think of a \textbf{library with shelves}:
+  \begin{enumerate}
+    \item group all movie vectors into 256 ``shelves'' ($k$-means)
+    \item put each movie on its nearest shelf
+    \item for a query, search only the \textbf{16 nearest shelves}
+  \end{enumerate}
+  \vspace{2mm}
+  $16/256\Rightarrow$ only $\approx$\textbf{6\%} of movies checked,
+  about \textbf{15$\times$ less work}.\\[1mm]
+  \small Small risk: a good movie on an unsearched shelf is missed.
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \centering
+  \begin{tikzpicture}[scale=0.62]
+    \fill[cgreen] (2.8,2.5) rectangle (8,5);
+    \draw[edge,thick] (0,0) rectangle (8,5);
+    \draw[edge,dashed] (2.8,0) -- (2.8,5);
+    \draw[edge,dashed] (5.6,0) -- (5.6,5);
+    \draw[edge,dashed] (0,2.5) -- (8,2.5);
+    \pgfmathsetseed{7}
+    \foreach \i in {1,...,80}{
+      \pgfmathsetmacro{\px}{0.15+rnd*7.7}
+      \pgfmathsetmacro{\py}{0.15+rnd*4.7}
+      \fill[blue!60!black,opacity=0.6] (\px,\py) circle (1.5pt);
+    }
+    \foreach \cx/\cy in {1.4/1.2,4.2/1.3,6.8/1.2,1.4/3.8,4.2/3.7,6.8/3.8}
+      \node[draw=red!70!black,very thick,cross out,minimum size=6pt,inner sep=0pt] at (\cx,\cy) {};
+    \node[star,star points=5,fill=orange,draw=black,minimum size=4mm,inner sep=0pt] at (5.4,3.3) {};
+  \end{tikzpicture}\\
+  {\scriptsize green = shelves searched, star = query, $\times$ = shelf centres}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Method 2: The Two-Tower Model}
+  \begin{columns}[c]
+  \begin{column}{0.58\textwidth}
+  \centering
+  \begin{tikzpicture}[node distance=0.3cm]
+    \node[box,fill=cblue,text width=2.8cm] (uf) {\textbf{User info}\\\tiny id, favourite genres, habits};
+    \node[box,fill=cpurple,text width=2.8cm,below=of uf] (um) {\textbf{User network}};
+    \node[box,fill=cgreen,text width=2.8cm,below=of um] (ue) {user vector $\vu$};
+    \node[box,fill=cblue,text width=2.8cm,right=0.6cm of uf] (if) {\textbf{Movie info}\\\tiny id, text vector, genres};
+    \node[box,fill=cpurple,text width=2.8cm,below=of if] (im) {\textbf{Movie network}};
+    \node[box,fill=cgreen,text width=2.8cm,below=of im] (ie) {movie vector $\vv$};
+    \node[box,fill=cyellow,text width=4cm,below=0.5cm of $(ue)!0.5!(ie)$] (s) {score $=\vu\cdot\vv$ (cosine)};
+    \draw[arr] (uf)--(um); \draw[arr] (um)--(ue); \draw[arr] (if)--(im); \draw[arr] (im)--(ie);
+    \draw[arr] (ue.south)--(s); \draw[arr] (ie.south)--(s);
+  \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.4\textwidth}
+  \small
+  \begin{itemize}
+    \item two small neural networks (``towers''), 64 numbers out
+    \item if the user would like the movie, the two vectors point the same way
+    \item movie vectors computed \textbf{once}, stored in FAISS
+    \item per request: run the user tower once + one fast search
+    \item new movies still get a vector from their text
+  \end{itemize}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Training the Two-Tower Model}
+  \begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+  \textbf{Goal: get the order right}
+  \begin{itemize}\small
+    \item We don't predict exact stars.
+    \item Take a movie the user rated ($i$) and a random one ($j$).
+    \item The model should score $i$ \textbf{higher} than $j$ (BPR).
+    \item Loss is large when it gets this wrong, near zero when right.
+  \end{itemize}
+  \begin{tikzpicture}
+  \begin{axis}[width=6cm,height=3.4cm,xmin=-4,xmax=4,ymin=0,ymax=4.2,axis lines=left,
+    xlabel={\tiny score($i$) $-$ score($j$)},ylabel={\tiny loss},
+    samples=100,domain=-4:4,tick label style={font=\tiny}]
+  \addplot[thick,blue!70!black]{-ln(1/(1+exp(-x)))};
+  \end{axis}
+  \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \textbf{Faster: in-batch training}
+  \begin{itemize}\small
+    \item A batch has many (user, liked movie) pairs.
+    \item For each user, the \emph{other} users' movies act as wrong answers.
+    \item Task: ``pick the right movie'' (softmax).
+  \end{itemize}
+  \vspace{2mm}
+  \begin{block}{Popularity fix}
+  \small Popular movies show up as ``wrong answers'' too often. We lower each
+  movie's score by a bit based on how often it appears, so the model learns
+  \textbf{taste}, not just popularity.
+  \end{block}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Method 3: Item--Item Similarity}
+  \begin{columns}[c]
+  \begin{column}{0.52\textwidth}
+  ``People who liked \emph{this} also liked \dots''
+  \begin{itemize}\small
+    \item Two movies are similar if the \textbf{same users} rated them alike.
+    \item Similarity = cosine of their rating columns.
+  \end{itemize}
+  \textbf{Problem:} two rare films rated by the same 3 fans get similarity 1.0!\\[1mm]
+  \textbf{Fix (shrinkage):} with $n$ shared users,
+  \[
+    \text{new sim} = \text{sim}\times\frac{n}{n+10}
+  \]
+  \small 3 users $\to\times0.23$ \quad 1000 users $\to\times0.99$\\
+  Trust a similarity only with enough evidence.
+  \end{column}
+  \begin{column}{0.45\textwidth}
+  \begin{tikzpicture}
+  \begin{axis}[width=6.4cm,height=4.2cm,xmin=0,xmax=100,ymin=0,ymax=1.05,
+    axis lines=left,xlabel={\scriptsize shared users $n$},ylabel={\scriptsize trust factor},
+    samples=100,domain=0:100,tick label style={font=\tiny}]
+  \addplot[thick,blue!70!black]{x/(x+10)};
+  \addplot[only marks,mark=*,red!70!black] coordinates {(3,0.2308) (10,0.5)};
+  \end{axis}
+  \end{tikzpicture}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Item--Item: Small Example}
+  \begin{columns}[c]
+  \begin{column}{0.5\textwidth}
+  \small
+  Ratings by 4 users:\\
+  Movie A $=(5,4,0,1)$, B $=(4,5,0,2)$, C $=(0,1,5,4)$\\[2mm]
+  \begin{tabular}{@{}lcccc@{}}
+  \toprule
+  Pair & sim & shared & factor & final \\
+  \midrule
+  $(A,B)$ & 0.966 & 3 & 0.231 & 0.223\\
+  $(A,C)$ & 0.190 & 2 & 0.167 & 0.032\\
+  $(B,C)$ & 0.299 & 2 & 0.167 & 0.050\\
+  \bottomrule
+  \end{tabular}\\[1mm]
+  A and B are clearly the most alike.
+  \end{column}
+  \begin{column}{0.47\textwidth}
+  \textbf{Personal score} for an unseen movie = a \textbf{vote}:
+  \begin{itemize}\small
+    \item take the user's ratings of its neighbours,
+    \item average them, giving more similar neighbours a louder voice.
+  \end{itemize}
+  \begin{itemize}\small
+    \item keep 50 neighbours per movie $\to$ \texttt{/similar}
+    \item every result explainable: ``because you watched $X$''
+  \end{itemize}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Method 4: Topics with $K$-Means}
+  \begin{columns}[c]
+  \begin{column}{0.52\textwidth}
+  Group the movie vectors into $K$ themes:
+  \begin{enumerate}\small
+    \item pick $K$ starting centres ($k$-means++)
+    \item put each movie with its nearest centre
+    \item move each centre to the average of its movies
+    \item repeat until nothing changes
+  \end{enumerate}
+  \begin{itemize}\small
+    \item uses meaning-vectors, so different words for the same idea still group together
+    \item we use $K=8$; groups named by their common genres
+    \item e.g.\ \emph{Sci-Fi/War/Action}, \emph{Thriller/Crime}, \emph{Documentary/Music}
+  \end{itemize}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+  \centering
+  \begin{tikzpicture}[scale=0.6]
+    \pgfmathsetseed{3}
+    \foreach \cx/\cy/\col/\lab in {1.5/1.5/blue/Documentary,4.5/3.4/red/Thriller,7.5/1.6/green!50!black/Sci-Fi,4/0.2/orange/Comedy,7/4.4/violet/Drama}{
+       \foreach \i in {1,...,18}{
+          \pgfmathsetmacro{\dx}{(rnd-0.5)*1.8}
+          \pgfmathsetmacro{\dy}{(rnd-0.5)*1.4}
+          \fill[\col,opacity=0.55] (\cx+\dx,\cy+\dy) circle (2pt);
+       }
+       \node[draw,thick,cross out,minimum size=5pt,inner sep=0pt] at (\cx,\cy) {};
+       \node[font=\tiny] at (\cx,\cy+1.0) {\lab};
+    }
+  \end{tikzpicture}\\
+  {\scriptsize illustration of movie groups}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+%% ============================================================
+\section{System Architecture}
+
+\begin{frame}{End-to-End Architecture}
+  \centering
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tikzpicture}[x=3.4cm,y=1.35cm,
+    lab/.style={font=\footnotesize\bfseries,align=right,anchor=east,text width=1.7cm},
+    b/.style={box,text width=2.75cm,minimum height=0.85cm,font=\scriptsize}]
+    \node[lab] at (0.45,0) {Data};
+    \node[lab] at (0.45,-1) {Pipeline};
+    \node[lab] at (0.45,-2) {Training};
+    \node[lab] at (0.45,-3) {Artifacts};
+    \node[lab] at (0.45,-4) {Serving};
+    \foreach \x/\t in {1/movies\_metadata.csv,2/keywords.csv,3/links.csv,4/ratings.csv}
+      \node[b,fill=cblue] (s\x) at (\x,0) {\textbf{\t}};
+    \node[b,fill=cgray,text width=9.4cm] (p) at (2.5,-1) {\textbf{Clean \& merge} $\to$ unified corpus};
+    \foreach \x/\t in {1/Semantic encoder,2/Two-tower CF,3/Item--item,4/Topic $K$-means}
+      \node[b,fill=cgreen] (t\x) at (\x,-2) {\textbf{\t}};
+    \foreach \x/\t in {1/faiss.index,2/two\_tower.pt,3/similarity.npz,4/topics.json}
+      \node[b,fill=cyellow] (a\x) at (\x,-3) {\texttt{\t}};
+    \foreach \x/\t in {1/{/search},2/{/recommend},3/{/similar},4/{/topics}}
+      \node[b,fill=cpurple] (e\x) at (\x,-4) {\texttt{\t}};
+    \foreach \x in {1,...,4}{
+      \draw[arr] (s\x) -- (s\x |- p.north);
+      \draw[arr] (t\x |- p.south) -- (t\x);
+      \draw[arr] (t\x) -- (a\x); \draw[arr] (a\x) -- (e\x);
+    }
+  \end{tikzpicture}}
+
+  {\small FastAPI on Modal (serverless) \textbullet\ artifacts in a read-only Modal Volume \textbullet\ posters from TMDB CDN}
+\end{frame}
+
+\begin{frame}{The Web Service}
+  \small
+  \begin{tabularx}{\textwidth}{@{}llXX@{}}
+  \toprule
+  Address & Method & What happens & Speed \\
+  \midrule
+  \texttt{/search}    & semantic   & query $\to$ vector $\to$ FAISS & one model run + search \\
+  \texttt{/recommend} & two-tower  & user tower $\to$ FAISS & one small run + search \\
+  \texttt{/similar}   & item--item & look up stored list & instant \\
+  \texttt{/topics}    & topics     & look up stored group & instant \\
+  \bottomrule
+  \end{tabularx}
+  \vspace{3mm}
+  \begin{itemize}
+    \item everything is loaded into memory once at start-up
+    \item shuts down when idle (no cost), adds copies when busy
+    \item all addresses return the same format, so the web page can switch easily
+    \item all files together $<$ 1\,GB $\Rightarrow$ quick start
+  \end{itemize}
+\end{frame}
+
+%% ============================================================
+\section{Evaluation}
+
+\begin{frame}{How Much Work per Request?}
+  \small
+  45{,}000 movies, 384-number vectors, 256 shelves, 16 searched
+  \vspace{2mm}
+
+  \begin{tabular}{@{}ll@{}}
+  \toprule
+  Operation & Multiplications \\
+  \midrule
+  Check every movie & $\approx$ 17 million \\
+  FAISS (shelves) & $\approx$ 1.2 million \ (\textbf{$\approx$15$\times$ less}) \\
+  Two-tower search (64 numbers) & $\approx$ 0.2 million \\
+  Item--item lookup & almost nothing \\
+  \bottomrule
+  \end{tabular}
+
+  \vspace{3mm}
+  Memory: text vectors $\approx$ 69\,MB, two-tower vectors $\approx$ 11.5\,MB,
+  neighbour lists $\approx$ 18\,MB --- fits easily in a small server.
+\end{frame}
+
+\begin{frame}{How We Evaluate}
+  \begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+  \textbf{Personal methods}
+  \begin{itemize}\small
+    \item train on each user's past, test on their most recent ratings
+    \item \textbf{Recall@$k$}: share of the user's movies we found
+    \item \textbf{Hit rate}: did we find at least one?
+    \item \textbf{nDCG}: hits near the top count more
+    \item compare with ``Most Popular'' and ``Random''
+  \end{itemize}
+  \small Example: show 10, user has 4 relevant, 2 found $\Rightarrow$ Recall $=0.5$.
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \textbf{Semantic search}
+  \begin{itemize}\small
+    \item hand-written queries with known answers
+    \item does a movie's own keywords find that movie?
+    \item FAISS vs.\ checking every movie
+  \end{itemize}
+  \textbf{Topics}
+  \begin{itemize}\small
+    \item are groups clearly separated? (silhouette)
+    \item is each group mostly one genre?
+  \end{itemize}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Limitations and Future Work}
+  \begin{columns}[T]
+  \begin{column}{0.48\textwidth}
+  \textbf{Limitations}
+  \begin{itemize}\small
+    \item ignores the \emph{order} in which movies were watched
+    \item no second ``re-ranking'' step
+    \item not yet tested with real users
+    \item data ends in 2017
+    \item only 8 broad themes
+  \end{itemize}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+  \textbf{Future work}
+  \begin{itemize}\small
+    \item models that use watch order (SASRec, BERT4Rec)
+    \item a re-ranking step for better top results
+    \item smartly mix the four methods
+    \item use posters and trailers
+    \item tests with real users
+    \item live data from TMDB
+  \end{itemize}
+  \end{column}
+  \end{columns}
+\end{frame}
+
+%% ============================================================
+\section{Conclusion}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item \textbf{Semantic search}: find movies by meaning; FAISS makes it fast.
+    \item \textbf{Two-tower model}: learns each user's taste from 26M ratings,
+          without just favouring popular films.
+    \item \textbf{Item--item}: reliable, explainable ``because you watched'' lists.
+    \item \textbf{Topics}: movies grouped into 8 browsable themes automatically.
+  \end{itemize}
+  \begin{block}{Take-away}
+  Four different needs, one simple tool --- \textbf{cosine similarity} between
+  vectors --- so \textbf{one small web service} runs all of them.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Key References}
+  \scriptsize
+  \begin{itemize}
+    \item X.~Yi et al., Sampling-bias-corrected neural modeling for large corpus item recommendations, RecSys 2019.
+    \item S.~Rendle et al., BPR: Bayesian personalized ranking from implicit feedback, UAI 2009.
+    \item B.~Sarwar et al., Item-based collaborative filtering recommendation algorithms, WWW 2001.
+    \item Y.~Koren, R.~Bell, C.~Volinsky, Matrix factorization techniques for recommender systems, Computer 2009.
+    \item V.~Karpukhin et al., Dense passage retrieval for open-domain question answering, EMNLP 2020.
+    \item S.~Xiao et al., C-Pack: Packaged resources to advance general Chinese embedding, SIGIR 2024.
+    \item J.~Johnson, M.~Douze, H.~J\'egou, Billion-scale similarity search with GPUs, IEEE TBD 2019.
+    \item A.~Vaswani et al., Attention is all you need, NeurIPS 2017.
+    \item S.~P.~Lloyd, Least squares quantization in PCM, IEEE TIT 1982.
+    \item F.~M.~Harper, J.~A.~Konstan, The MovieLens datasets: History and context, ACM TiiS 2015.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[plain]
+  \centering
+  \vfill
+  {\Huge\bfseries\color{nitblue} Thank You!}\\[6mm]
+  {\Large Questions?}\\[10mm]
+  Krishna Kumar \quad\textbullet\quad Advisor: Dr.\ Ayaz Ahmad\\
+  Dept.\ of Mathematics and Computing Technology, NIT Patna
+  \vfill
+\end{frame}
+
+\end{document}

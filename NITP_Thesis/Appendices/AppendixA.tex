@@ -1,0 +1,63 @@
+\chapter{Configuration and API Reference}
+\label{AppendixA}
+\lhead{Appendix A. \emph{Configuration and API Reference}}
+
+\section{Hyperparameters}
+
+Table~\ref{tab:hyper} collects the configuration values of the deployed system
+in one place. Values marked ``configurable'' are set in the training
+configuration file and can be tuned on the validation split.
+
+\begin{table}[!htb]
+\centering
+\caption{Main hyperparameters of the four strategies.}
+\label{tab:hyper}
+\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Component & Parameter & Value \\
+\midrule
+Text encoder   & model & \texttt{BAAI/bge-small-en-v1.5} \\
+               & embedding dimension $d$ & 384 \\
+               & max.\ sequence length & 512 tokens \\
+               & normalisation & L2 \\
+FAISS (search) & index type & IVF-Flat, inner product \\
+               & $n_{\mathrm{list}}$ / $n_{\mathrm{probe}}$ & 256 / 16 \\
+Two-tower      & embedding dimension $d'$ & 64 \\
+               & tower architecture & 2 hidden layers, ReLU, L2-normalised output \\
+               & loss & sampled softmax, in-batch negatives, logQ correction \\
+               & optimiser & Adam \\
+               & temperature $\tau$, batch size $B$, learning rate & configurable \\
+Item--item     & similarity & cosine on centred rating columns \\
+               & shrinkage $\lambda$ & 10 \\
+               & neighbourhood size $K$ & configurable (e.g.\ 50) \\
+Topics         & algorithm & $K$-means, $k$-means++ initialisation \\
+               & number of topics $K$ & 8 \\
+Serving        & framework / platform & FastAPI / Modal serverless \\
+               & artifact storage & Modal Volume (read-only at runtime) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{API Reference}
+\label{AppendixB}
+
+All endpoints accept \texttt{GET} requests and return JSON with the common
+schema shown in Chapter~\ref{ch:system}.
+
+\begin{table}[!htb]
+\centering
+\caption{HTTP endpoints of the recommendation service.}
+\label{tab:api}
+\small
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+Endpoint & Parameters & Returns \\
+\midrule
+\texttt{/search}    & \texttt{q} (query text), \texttt{k} (number of results) & top-$k$ movies by semantic similarity \\
+\texttt{/recommend} & \texttt{user\_id}, \texttt{k} & top-$k$ personalised movies from the two-tower model \\
+\texttt{/similar}   & \texttt{movie\_id}, \texttt{k} & ``because you watched'' neighbours $\mathcal{N}_K(i)$ \\
+\texttt{/topics}    & optional \texttt{topic\_id}, \texttt{k} & list of topics with labels, or members of one topic \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,109 @@
+\chapter{System Architecture and Implementation}
+\label{ch:system}
+\lhead{Chapter \thechapter. \emph{System Architecture and Implementation}}
+
+\section{Overview}
+This chapter describes how the four strategies are put together into one
+working application. The system has six layers (Figure~\ref{fig:architecture}): raw data sources, a data
+pipeline, four independent offline trainers, a set of immutable model
+artifacts, a FastAPI serving layer, and a minimal web front end.
+
+\begin{figure}[!htb]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=3.4cm,y=1.55cm,
+  lab/.style={font=\footnotesize\bfseries,align=right,anchor=east,text width=1.7cm},
+  b/.style={box,text width=2.75cm,minimum height=0.95cm,font=\scriptsize}]
+  \node[lab] at (0.45,0) {Data sources};
+  \node[lab] at (0.45,-1) {Pipeline};
+  \node[lab] at (0.45,-2) {Training};
+  \node[lab] at (0.45,-3) {Artifacts\\(Volume)};
+  \node[lab] at (0.45,-4) {Serving\\(FastAPI)};
+  \node[lab] at (0.45,-5) {Front end};
+  \foreach \x/\t in {1/movies\_metadata.csv,2/keywords.csv,3/links.csv,4/ratings.csv}
+    \node[b,fill=cblue] (s\x) at (\x,0) {\textbf{\t}};
+  \node[b,fill=cgray,text width=9.4cm] (p) at (2.5,-1) {\textbf{Clean \& merge} $\to$ unified corpus (Parquet catalogue + interactions)};
+  \foreach \x/\t/\d in {1/Semantic encoder/BGE $\to$ 384-d,2/Two-tower CF/user \& item MLPs,3/Item--item/shrunk cosine top-$K$,4/Topic $K$-means/$K=8$ clusters}
+    \node[b,fill=cgreen] (t\x) at (\x,-2) {\textbf{\t}\\\d};
+  \foreach \x/\t/\d in {1/faiss.index/IVF-Flat + id map,2/two\_tower.pt/weights + item bank,3/similarity.npz/top-$K$ lists,4/topics.json/centroids + labels}
+    \node[b,fill=cyellow] (a\x) at (\x,-3) {\texttt{\t}\\\d};
+  \foreach \x/\t/\d in {1/{/search}/query $\to$ ANN,2/{/recommend}/user $\to$ ANN,3/{/similar}/movie $\to$ list,4/{/topics}/cluster $\to$ members}
+    \node[b,fill=cpurple] (e\x) at (\x,-4) {\texttt{\t}\\\d};
+  \node[b,fill=cgray,text width=4cm] (ui) at (2.5,-5) {\textbf{Web UI}: one search bar, four result views};
+  \foreach \x in {1,...,4}{
+    \draw[arr] (s\x) -- (s\x |- p.north);
+    \draw[arr] (t\x |- p.south) -- (t\x);
+    \draw[arr] (t\x) -- (a\x); \draw[arr] (a\x) -- (e\x);
+    \draw[arr] (e\x.south) -- (ui);
+  }
+\end{tikzpicture}}
+\caption{End-to-end system architecture. Four offline trainers produce
+artifacts persisted in a Modal Volume; a FastAPI service exposes the four
+strategies over HTTP.}
+\label{fig:architecture}
+\end{figure}
+
+\section{Offline Training Pipeline}
+Training is a batch job that runs whenever the data are refreshed. The four
+trainers are independent and can run in parallel:
+\begin{enumerate}
+  \item \textbf{Embedding job.} Turns every movie text into a vector with the
+        BGE model on a GPU, normalises the vectors, builds the FAISS index with
+        256 ``shelves'' and saves it as \texttt{faiss.index}.
+  \item \textbf{Two-tower job.} Trains the two towers in PyTorch, stops when
+        the validation score no longer improves, then computes the vector of
+        every movie and puts them in a FAISS index.
+  \item \textbf{Similarity job.} Computes the movie--movie similarities with
+        shrinkage (Eqs.~\eqref{eq:itemcos}--\eqref{eq:shrink}), keeps the 50
+        nearest neighbours of each movie and saves them to a file.
+  \item \textbf{Topic job.} Runs $K$-means (scikit-learn \citep{pedregosa2011})
+        on the movie vectors, finds the most common genres and keywords of each
+        group to name it, and saves the result as JSON.
+\end{enumerate}
+
+\section{Artifacts}
+The artifacts (\texttt{faiss.index}, \texttt{two\_tower.pt}, \texttt{similarity.npz}, \texttt{topics.json} and the catalogue table) are the ``finished
+products'' of training. They are never changed after a run, and each run gets
+its own version number, so if a new version is worse we can simply switch back
+to an older one.
+
+
+\section{Serving Layer}
+The API is a FastAPI application deployed as a serverless container on Modal.
+When the server starts, it loads all artifacts into memory once; after that
+every request is answered directly from memory. Since no request changes any
+data, the service can shut down completely when nobody uses it (costing
+nothing) and start extra copies automatically when many people use it. Table~\ref{tab:endpoints}
+summarises the request-time data flow.
+
+\begin{table}[!htb]
+\centering
+\caption{The four endpoints and their request-time data flow.}
+\label{tab:endpoints}
+\small
+\begin{tabularx}{\textwidth}{@{}llXX@{}}
+\toprule
+Endpoint & Strategy & Hot path & Latency budget \\
+\midrule
+\texttt{/search}    & semantic & embed query $\to$ IVF probe & one encoder pass + ANN \\
+\texttt{/recommend} & two-tower & user MLP $\to$ ANN & one MLP pass + ANN \\
+\texttt{/similar}   & item--item & dictionary lookup $\to$ metadata & memory-bound, sub-ms \\
+\texttt{/topics}    & topics & assignment table slice & memory-bound, sub-ms \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+As expected, the two learned strategies are a little slower, because they
+must run a neural network and a FAISS search (Eq.~\ref{eq:ivf}), while the two
+pre-computed strategies only look up a stored list.
+
+
+All endpoints return the same JSON response schema (a list of movies with id, title, year, score, genres and poster path), so the front end can switch strategy with a single parameter.
+
+\section{Front End and Images}
+The front end is a minimal web page with one search bar and four result views
+(search, for-you, similar, topics). Poster images are never stored: the API
+returns TMDB poster paths and the browser loads them directly from the TMDB
+image CDN. This keeps the entire artifact set below one gigabyte, which in turn
+keeps cold starts short.
+

@@ -1,0 +1,40 @@
+\chapter{Conclusion and Future Work}
+\label{ch:conclusion}
+\lhead{Chapter \thechapter. \emph{Conclusion and Future Work}}
+
+\section{Summary}
+This thesis built a movie recommendation system with four strategies over
+about 45{,}000 films and 26 million ratings.
+\begin{itemize}
+  \item \textbf{Semantic search} turns movie descriptions and queries into
+        vectors and finds matches by meaning; FAISS makes it fast (RQ1).
+  \item \textbf{The two-tower model} learns user and movie vectors from
+        ratings, with a correction so that it does not just favour popular
+        films (RQ2).
+  \item \textbf{Item--item similarity} gives ``because you watched'' lists that
+        are reliable thanks to shrinkage and easy to explain (RQ3).
+  \item \textbf{$K$-means topics} group the movies into eight browsable themes
+        without any manual labels (RQ4).
+\end{itemize}
+The key observation is that all four strategies rely on the same simple tool
+--- cosine similarity between vectors --- so a single small web service can
+serve all of them (RQ5).
+
+\section{Future Work}
+\begin{enumerate}
+  \item \textbf{Sequential models.} Replace the bag-of-history user tower with a
+        self-attentive sequence encoder such as SASRec \citep{kang2018} or
+        BERT4Rec \citep{sun2019} to capture temporal dynamics.
+  \item \textbf{Re-ranking.} Add a cross-encoder or gradient-boosted ranking
+        stage over the union of candidates from all strategies.
+  \item \textbf{Hybrid fusion.} Learn a blending of the four strategies, for
+        example reciprocal rank fusion or a contextual bandit that decides which
+        strategy to show.
+  \item \textbf{Multimodal features.} Encode poster images and trailers with a
+        vision--language model and add them to the item tower.
+  \item \textbf{Online evaluation.} Run interleaving experiments between the
+        collaborative and content strategies to quantify their complementarity
+        with real users.
+  \item \textbf{Fresh data.} Connect the pipeline to the live TMDB API so that
+        new releases enter the catalogue automatically.
+\end{enumerate}

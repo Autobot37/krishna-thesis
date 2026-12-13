@@ -1,0 +1,85 @@
+\chapter{Related Work}
+\label{ch:related}
+\lhead{Chapter \thechapter. \emph{Related Work}}
+
+\section{Collaborative Filtering}
+Collaborative filtering was popularised by the GroupLens system for Usenet news
+\citep{resnick1994}, which predicted a user's rating as a weighted average of the
+ratings of similar users. User-based methods scale poorly and are unstable,
+because user profiles are small and change quickly. \citet{sarwar2001} therefore proposed \emph{item-based} CF, which computes
+similarities between items and was famously adopted at large scale in
+e-commerce. The Netflix Prize (2006--2009) shifted attention to latent factor
+models: matrix factorisation with biases and implicit feedback became the
+dominant technique \citep{koren2009}, and \citet{hu2008} adapted it to
+implicit data with confidence weights. \citet{rendle2009}
+introduced Bayesian Personalized Ranking (BPR), a pairwise ranking objective
+that optimises the order of items rather than their rating values.
+
+\section{Neural Recommender Systems}
+Deep learning entered recommendation in several directions. Neural
+Collaborative Filtering \citep{he2017} replaced the inner product of matrix
+factorisation by an MLP. \citet{covington2016} described the
+two-stage YouTube architecture with a candidate-generation network trained as
+an extreme multi-class classifier with sampled softmax, followed by a ranking
+network. \citet{yi2019} formalised the \emph{two-tower} model for
+large-corpus retrieval and showed that in-batch negatives over-penalise popular
+items unless the logits are corrected by the log sampling probability --- the
+correction we adopt in Section~\ref{sec:sampled-softmax}. Sequential models such
+as GRU4Rec \citep{hidasi2016}, SASRec \citep{kang2018} and BERT4Rec \citep{sun2019}
+model the order of interactions; they are discussed as future work.
+
+\section{Dense Retrieval and Sentence Embeddings}
+Classical search relies on sparse lexical matching such as TF-IDF or BM25, which
+fails when query and document use different words. Sentence-BERT
+\citep{reimers2019} produced sentence vectors that can be compared with cosine
+similarity, and Dense Passage Retrieval (DPR) \citep{karpukhin2020} showed that a
+dual encoder trained with in-batch negatives outperforms BM25 for open-domain
+question answering. The BGE family \citep{xiao2024} combines large-scale weakly
+supervised pre-training with contrastive fine-tuning and instruction prefixes,
+and its small English variant offers a strong accuracy/latency trade-off, which
+is why it was chosen here.
+
+\section{Approximate Nearest Neighbour Search}
+Exact nearest neighbour search in high dimension costs $O(Nd)$ per query.
+Product quantisation \citep{jegou2011} compresses vectors into short codes; the
+inverted file index partitions the space with $k$-means and searches only a few
+cells. FAISS \citep{johnson2019} implements these methods efficiently on CPU and
+GPU. Graph-based indexes such as HNSW \citep{malkov2018} navigate a hierarchical
+proximity graph and offer an excellent recall/speed frontier, at the cost of
+higher memory and build time.
+
+\section{Topic Modeling}
+Latent Dirichlet Allocation (LDA) \citep{blei2003} models documents as mixtures
+of topics, each topic a distribution over words. LDA works on bags of words and
+struggles with short texts such as movie overviews. More recent approaches
+cluster neural document embeddings instead; BERTopic \citep{grootendorst2022},
+for example, clusters sentence embeddings and extracts topic words afterwards.
+Our topic module follows this embedding-clustering idea with plain $K$-means
+\citep{lloyd1982,arthur2007}, because the encoder already provides a semantic
+geometry.
+
+\section{Positioning of this Thesis}
+Table~\ref{tab:related} compares representative approaches with the system
+developed in this thesis. Most published systems specialise in one signal; the
+contribution here is a coherent, deployable combination in which all strategies
+share a single vector-space formalism and serving stack.
+
+\begin{table}[!htb]
+\centering
+\caption{Comparison of representative approaches.}
+\label{tab:related}
+\small
+\begin{tabularx}{\textwidth}{@{}lccccX@{}}
+\toprule
+Approach & Content & Collab. & Explain. & Cold start & Remark \\
+\midrule
+TF-IDF / BM25 search          & \checkmark & -- & \checkmark & \checkmark & lexical only \\
+Item-based CF \citep{sarwar2001} & -- & \checkmark & \checkmark & -- & simple, robust \\
+Matrix factorisation \citep{koren2009} & -- & \checkmark & -- & -- & ID-based factors \\
+NCF \citep{he2017}             & -- & \checkmark & -- & -- & MLP scorer, slow retrieval \\
+Two-tower \citep{yi2019}       & (\checkmark) & \checkmark & -- & (\checkmark) & ANN-servable \\
+Dense retrieval \citep{karpukhin2020} & \checkmark & -- & -- & \checkmark & semantic match \\
+\textbf{This thesis}          & \checkmark & \checkmark & \checkmark & \checkmark & four strategies, one API \\
+\bottomrule
+\end{tabularx}
+\end{table}

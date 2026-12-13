@@ -1,0 +1,90 @@
+\chapter{Evaluation and Discussion}
+\label{ch:eval}
+\lhead{Chapter \thechapter. \emph{Evaluation and Discussion}}
+
+This chapter explains how we check whether the system works well, how much
+computation it needs, and what its weaknesses are.
+
+\section{Offline Evaluation Protocol}
+\subsection{Personalised Strategies}
+The two-tower model and the item--item aggregator (Eq.~\ref{eq:aggregate}) are
+evaluated on the time-based split of Chapter~\ref{ch:data}:
+\begin{enumerate}
+  \item Train on each user's earlier interactions; hold out the most recent
+        ones as test items $T_u$.
+  \item For each test user, rank the full catalogue minus already-seen items.
+  \item Report Recall@$k$, nDCG@$k$ and HR@$k$ for $k\in\{10,50\}$
+        (Section~\ref{sec:metrics}), averaged over users.
+  \item Report catalogue coverage and the mean popularity rank of recommended
+        items to detect popularity bias.
+\end{enumerate}
+Two simple baselines anchor the numbers: \emph{MostPopular}, which recommends
+the globally most-rated films, and \emph{Random}. A personalised model that
+does not clearly beat MostPopular on nDCG while also offering higher coverage
+is not worth its complexity.
+
+\subsection{Semantic Search}
+Semantic search has no held-out ratings. It is evaluated with a set of
+hand-written queries, each with a small set of relevant films judged by humans,
+using Recall@$k$ and MRR. A second, automatic check uses the movie's own
+keywords: a query built from the keywords of film $i$ should retrieve $i$ in the
+top-$k$. The recall loss of IVF is measured separately by comparing IVF results
+against exact brute-force search for the same queries while varying
+$n_{\mathrm{probe}}$.
+
+\subsection{Topics}
+Topic quality is measured with the silhouette coefficient for several values
+of $K$ and with \emph{genre purity}, the share of the dominant genre in each
+cluster. Purity should be high enough for a theme to be recognisable, but not
+1.0, because a useful theme cuts across genres.
+
+\section{Computational Cost Analysis}
+How much work does one request need? Table~\ref{tab:cost} counts the
+multiplications, using 45{,}000 movies, 384-number vectors, 256 shelves and 16
+searched shelves. The FAISS index needs about 15 times less work than checking
+every movie.
+
+\begin{table}[!htb]
+\centering
+\caption{Per-query arithmetic of the retrieval step (multiply--add operations).}
+\label{tab:cost}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Operation & How computed & Approx.\ cost \\
+\midrule
+Brute-force scan            & $N d$ & $1.73\times10^{7}$ \\
+IVF coarse quantiser        & $n_{\mathrm{list}}\,d$ & $9.8\times10^{4}$ \\
+IVF list scan               & $(n_{\mathrm{probe}}/n_{\mathrm{list}})\,N d$ & $1.08\times10^{6}$ \\
+IVF total                   & sum of the two above & $\approx1.18\times10^{6}$ ($\approx15\times$ fewer) \\
+Two-tower ANN ($d'=64$)     & $n_{\mathrm{list}}d'+(n_{\mathrm{probe}}/n_{\mathrm{list}})Nd'$ & $\approx2\times10^{5}$ \\
+Item--item lookup           & $O(K)$ & negligible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Memory is equally modest: the float32 BGE vectors need
+$45{,}000\times384\times4\,\text{B}\approx69$\,MB, the 64-dimensional item bank
+about 11.5\,MB, and top-50 neighbour lists about 18\,MB with 32-bit ids and
+scores. The whole artifact set therefore fits comfortably in the memory of a
+small serverless container. In practice the BGE forward pass for the query, not
+the index search, dominates the latency of \texttt{/search}.
+
+\section{Limitations}
+\begin{itemize}
+  \item \textbf{No sequence modelling.} Both learned models treat interactions
+        as independent and ignore their order; they cannot capture short-term
+        intent or temporal drift in taste.
+  \item \textbf{No re-ranking.} Results are ordered by raw similarity. A
+        cross-encoder re-ranker \citep{nogueira2019} over the top-$k$ candidates
+        would likely improve precision for search.
+  \item \textbf{Offline only.} The system has not been evaluated with real users;
+        online A/B or interleaving experiments are needed to measure the true
+        value of each strategy.
+  \item \textbf{Static data.} TheMoviesDataset ends in 2017; newer films are
+        missing and the item tower's cold-start path is only exercised
+        synthetically.
+  \item \textbf{Fixed $K$.} A single $K=8$ gives coarse themes; a hierarchical
+        clustering would allow finer browsing.
+\end{itemize}
+

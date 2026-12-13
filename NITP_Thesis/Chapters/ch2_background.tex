@@ -1,0 +1,310 @@
+\chapter{Background and Prerequisites}
+\label{ch:background}
+\lhead{Chapter \thechapter. \emph{Background and Prerequisites}}
+
+This chapter explains the basic ideas that the rest of the thesis uses. We keep
+the mathematics light and focus on intuition. Readers who already know neural
+networks can skip to Section~\ref{sec:taxonomy}.
+
+\section{Basic Mathematics}
+\label{sec:math}
+
+\subsection{Vectors and Cosine Similarity}
+A \emph{vector} is simply a list of numbers, for example
+$\vu=(0.2,\,0.9,\,0.1)$. In this thesis every movie, every user and every search
+query is turned into such a list, called an \emph{embedding}. You can think of
+an embedding as the ``coordinates'' of a movie in a large map of all movies:
+movies that are alike sit close together on the map.
+
+To measure how alike two vectors are we use the \emph{cosine similarity}. It
+looks at the \emph{angle} between the two vectors and ignores their length:
+\begin{equation}
+  \cos(\vu,\vv)=\frac{\vu\cdot\vv}{\|\vu\|\,\|\vv\|}
+  =\frac{u_1v_1+u_2v_2+\dots+u_dv_d}{\|\vu\|\,\|\vv\|}.
+  \label{eq:cos}
+\end{equation}
+The result is always between $-1$ and $+1$:
+\begin{itemize}
+  \item $+1$ means the two vectors point in the same direction (very similar),
+  \item $0$ means they are unrelated,
+  \item $-1$ means they point in opposite directions.
+\end{itemize}
+\textbf{Example.} Suppose each movie is described by three numbers: how much
+action, how much romance and how much comedy it contains. An action thriller
+might be $(0.9,0.1,0.1)$ and a war film $(0.8,0.2,0.0)$. Their cosine is about
+$0.98$, so they are very similar. A romantic comedy $(0.1,0.8,0.7)$ has a
+cosine of only about $0.22$ with the thriller.
+
+\paragraph{Normalised vectors.} If we divide a vector by its length, its length
+becomes exactly 1. We call this \emph{L2 normalisation}. For normalised vectors
+the cosine is just the plain dot product $\vu\cdot\vv$, which is very fast to
+compute.
+
+\begin{proposition}
+\label{prop:cos-euclid}
+For two normalised vectors, $\|\vu-\vv\|^2 = 2-2\cos(\vu,\vv)$. So ``high
+cosine'' and ``small distance'' mean the same thing, and sorting by either gives
+the same ranking.
+\end{proposition}
+\begin{proof}
+Expand: $\|\vu-\vv\|^2=\vu\cdot\vu-2\,\vu\cdot\vv+\vv\cdot\vv=1-2\cos(\vu,\vv)+1$.
+\end{proof}
+
+This small fact is very useful: all four parts of our system store normalised
+vectors, so one fast search library can be used for all of them.
+
+\subsection{The Rating Matrix}
+The ratings are stored in a big table $R$ with one row per user and one column
+per movie. The entry $r_{ui}$ is the star rating that user $u$ gave to movie
+$i$. Most entries are empty, because a typical user has watched only a tiny
+part of the catalogue.
+
+A classic idea, called \emph{matrix factorisation} \citep{koren2009}, is that a
+few hidden ``taste factors'' explain most ratings --- for instance ``likes
+action'', ``likes old films'' or ``likes slow dramas''. Each user gets a short
+vector $\mathbf{p}_u$ saying how much they like each factor, each movie gets a
+vector $\mathbf{q}_i$ saying how much of each factor it has, and the predicted
+rating is simply their dot product:
+\begin{equation}
+  \hat r_{ui}\approx\mathbf{p}_u\cdot\mathbf{q}_i .
+\end{equation}
+The two-tower model in Chapter~\ref{ch:methods} is a modern, neural version of
+this same idea.
+
+\subsection{Softmax: Turning Scores into Probabilities}
+Many models produce raw scores $s_1,\dots,s_n$, one per candidate. The
+\emph{softmax} function turns them into probabilities that add up to 1:
+\begin{equation}
+  p_j=\frac{e^{s_j/\tau}}{\sum_{l=1}^{n}e^{s_l/\tau}} .
+  \label{eq:softmax}
+\end{equation}
+Bigger scores get bigger probabilities. The number $\tau$ (``temperature'')
+controls how sharp the result is: a small $\tau$ gives almost all probability to
+the highest score. If the correct answer is candidate $c$, training tries to
+make $p_c$ large, i.e.\ it minimises $-\log p_c$ (the \emph{cross-entropy loss}).
+
+\section{Neural Networks}
+\label{sec:nn}
+
+\subsection{A Single Neuron}
+An artificial neuron is a very small calculator. It takes some inputs
+$x_1,\dots,x_n$, multiplies each one by a \emph{weight}, adds everything up
+together with a \emph{bias} $b$, and then passes the result through an
+\emph{activation function} $\phi$:
+\begin{equation}
+  y=\phi(w_1x_1+w_2x_2+\dots+w_nx_n+b).
+\end{equation}
+The weights say how important each input is. Learning means finding good
+weights.
+
+\subsection{Activation Functions}
+The activation function adds a ``bend'' to the output. Without it, stacking
+many neurons would still only give a straight-line (linear) model. Three common
+choices are shown in Figure~\ref{fig:activations}:
+\begin{itemize}
+  \item \textbf{Sigmoid} squeezes any number into the range 0 to 1, useful for
+        probabilities.
+  \item \textbf{tanh} is similar but gives values from $-1$ to $1$.
+  \item \textbf{ReLU} \citep{nair2010} simply outputs $\max(0,z)$: negative
+        values become 0, positive values pass through. It is simple, fast and
+        trains well, so it is the default for hidden layers. Our two-tower model
+        uses ReLU.
+\end{itemize}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth,height=5.5cm,xmin=-4,xmax=4,ymin=-1.2,ymax=2.2,
+  axis lines=middle,xlabel={$z$},ylabel={$\phi(z)$},grid=major,grid style={gray!20},
+  legend style={at={(0.03,0.97)},anchor=north west,font=\small},samples=200]
+\addplot[thick,blue!70!black,domain=-4:4]{1/(1+exp(-x))};
+\addplot[thick,red!70!black,dashed,domain=-4:4]{tanh(x)};
+\addplot[thick,green!50!black,domain=-4:4]{max(0,x)};
+\legend{sigmoid $\sigma(z)$,$\tanh(z)$,ReLU$(z)$}
+\end{axis}
+\end{tikzpicture}
+\caption{Three common activation functions.}
+\label{fig:activations}
+\end{figure}
+
+\subsection{Multi-Layer Perceptrons}
+A \emph{multi-layer perceptron} (MLP) is many neurons arranged in layers. The
+first layer reads the input, each next layer reads the output of the previous
+one, and the last layer gives the answer. In short, each layer does
+\begin{equation}
+  \text{new values}=\phi\big(W\cdot\text{old values}+\mathbf{b}\big),
+  \label{eq:mlp}
+\end{equation}
+where $W$ is a table of weights and $\mathbf{b}$ a list of biases.
+Figure~\ref{fig:mlp} shows an MLP with two hidden layers --- exactly the shape
+of each ``tower'' in our recommender. A well-known result \citep{hornik1989}
+says that a large enough MLP can approximate almost any function, which is why
+MLPs are a flexible tool for turning user or movie information into a vector.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[x=2.3cm,y=0.95cm]
+  \foreach \i in {1,...,4} \node[neuron,fill=cgray] (I\i) at (0,-\i) {};
+  \foreach \i in {1,...,5} \node[neuron] (H\i) at (1,-\i+0.5) {};
+  \foreach \i in {1,...,5} \node[neuron] (G\i) at (2,-\i+0.5) {};
+  \foreach \i in {1,...,3} \node[neuron,fill=cgreen] (O\i) at (3,-\i-0.5) {};
+  \foreach \i in {1,...,4} \foreach \j in {1,...,5} \draw[edge!60] (I\i) -- (H\j);
+  \foreach \i in {1,...,5} \foreach \j in {1,...,5} \draw[edge!60] (H\i) -- (G\j);
+  \foreach \i in {1,...,5} \foreach \j in {1,...,3} \draw[edge!60] (G\i) -- (O\j);
+  \node[font=\small,align=center] at (0,0.3) {input\\ features $\vx$};
+  \node[font=\small,align=center] at (1,0.3) {hidden 1\\ (ReLU)};
+  \node[font=\small,align=center] at (2,0.3) {hidden 2\\ (ReLU)};
+  \node[font=\small,align=center] at (3,0.3) {output\\ embedding};
+\end{tikzpicture}
+\caption{An MLP with two hidden layers. Each tower of the two-tower model has
+this shape.}
+\label{fig:mlp}
+\end{figure}
+
+\subsection{How a Network Learns}
+Training a network is a loop of four simple steps:
+\begin{enumerate}
+  \item \textbf{Predict.} Feed an example through the network and get an
+        output.
+  \item \textbf{Measure the error.} A \emph{loss function} gives one number
+        saying how wrong the output is (0 = perfect).
+  \item \textbf{Find the direction.} Work out, for every weight, whether
+        increasing it would make the loss go up or down. This is called the
+        \emph{gradient}.
+  \item \textbf{Update.} Move every weight a small step in the direction that
+        lowers the loss:
+        \begin{equation}
+          \text{weight}\leftarrow\text{weight}-\eta\times\text{gradient},
+        \end{equation}
+        where $\eta$ (the \emph{learning rate}) controls the step size.
+\end{enumerate}
+This is called \emph{gradient descent}. A helpful picture is a person walking
+down a hill in fog: they cannot see the bottom, but they can feel which way the
+ground slopes and keep stepping downhill. In practice we update using a small
+random \emph{mini-batch} of examples at a time, which is faster. We use the
+popular \emph{Adam} optimiser \citep{kingma2015}, which automatically adjusts
+the step size for each weight.
+
+\paragraph{Back-propagation.} Step 3 needs the gradient of millions of weights.
+\emph{Back-propagation} \citep{rumelhart1986} computes all of them in one
+backward pass through the network, using the chain rule from calculus: the
+error at the output is passed back layer by layer, and each layer learns how
+much it contributed to the error. Libraries such as PyTorch \citep{paszke2019}
+do this automatically, so we never write it by hand.
+
+\section{Transformers}
+\label{sec:transformer}
+To understand movie descriptions and search queries we need a model that reads
+text. The \emph{Transformer} \citep{vaswani2017} is the architecture behind
+almost all modern text models, including BERT \citep{devlin2019} and the BGE
+model we use.
+
+The key idea is \emph{attention}: when the model reads a word, it looks at all
+the other words in the sentence and decides which ones matter for its meaning.
+In ``a story told by an unreliable narrator'', the word ``narrator'' should pay
+strong attention to ``unreliable''. Mathematically,
+\begin{equation}
+  \mathrm{Attention}(Q,K,V)=\mathrm{softmax}\Big(\frac{QK^\top}{\sqrt{d_k}}\Big)V ,
+  \label{eq:attention}
+\end{equation}
+which in words means: compare each word (query $Q$) with every other word (keys
+$K$), turn the match scores into weights with softmax, and take a weighted
+average of the words' information (values $V$).
+
+A Transformer stacks many such blocks (Figure~\ref{fig:transformer}). The BGE
+model has 12 blocks \citep{xiao2024}. At the end, the word outputs are averaged
+into one vector of 384 numbers that represents the meaning of the whole text.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[node distance=0.45cm]
+  \node[box,fill=cgray,minimum width=5.2cm] (in) {Words + their positions};
+  \node[box,fill=cblue,minimum width=5.2cm,above=of in] (mha) {Self-attention (Eq.~\ref{eq:attention})};
+  \node[box,fill=cgray,minimum width=5.2cm,above=of mha,minimum height=7mm] (ln1) {Add \& normalise};
+  \node[box,fill=cgreen,minimum width=5.2cm,above=of ln1] (ff) {Small MLP};
+  \node[box,fill=cgray,minimum width=5.2cm,above=of ff,minimum height=7mm] (ln2) {Add \& normalise};
+  \node[box,fill=cyellow,minimum width=5.2cm,above=0.8cm of ln2] (pool) {Average + normalise $\to$ 384 numbers};
+  \draw[arr] (in) -- (mha); \draw[arr] (mha) -- (ln1); \draw[arr] (ln1) -- (ff);
+  \draw[arr] (ff) -- (ln2); \draw[arr] (ln2) -- node[right,font=\small]{after 12 blocks} (pool);
+  \draw[arr,dashed] (in.east) -- ++(0.6,0) |- (ln1.east);
+  \draw[arr,dashed] (ln1.east) -- ++(0.6,0) |- (ln2.east);
+  \node[draw=edge,dotted,thick,inner sep=6pt,fit=(mha)(ln2),label={[font=\small]left:$\times 12$}] {};
+\end{tikzpicture}
+\caption{A simplified Transformer encoder, as used by \texttt{bge-small-en-v1.5}.
+Dashed arrows are ``shortcut'' connections that help training.}
+\label{fig:transformer}
+\end{figure}
+
+\section{Contrastive Learning}
+\label{sec:contrastive}
+How do we teach a model that ``a heist gone wrong'' and ``robbers plan the
+perfect crime'' mean similar things? We use \emph{contrastive learning}: show
+the model pairs of texts that belong together (a \emph{positive} pair) and many
+texts that do not (\emph{negatives}). The model is rewarded when the positive
+pair gets a higher cosine than all the negatives. In practice this is just the
+softmax of Eq.~\eqref{eq:softmax}, where the ``correct answer'' is the positive
+text \citep{oord2018}.
+
+A cheap trick makes this efficient: inside one mini-batch, the other examples
+are used as negatives for free. We will see this idea twice --- once for the
+text model, and once for our two-tower recommender.
+
+\section{Types of Recommender Systems}
+\label{sec:taxonomy}
+Recommender systems are usually grouped into three families.
+
+\paragraph{Content-based filtering} recommends movies whose \emph{content}
+(genre, plot, keywords) is similar to what the user liked or searched for
+\citep{pazzani2007}. It works even for brand-new movies, but it can only
+recommend ``more of the same''.
+
+\paragraph{Collaborative filtering (CF)} uses only the ratings: ``people who
+liked the same things as you in the past will probably like the same things in
+the future'' \citep{resnick1994}. It can discover surprising tastes, but it
+fails for new users and new movies that have no ratings yet. This is called the
+\emph{cold-start problem} \citep{schein2002}.
+
+\paragraph{Hybrid systems} combine both \citep{burke2002}. Our system is hybrid:
+it offers both content-based and collaborative strategies, and its two-tower
+model also uses movie content as input.
+
+\paragraph{Explicit and implicit feedback.} Star ratings are \emph{explicit}
+feedback --- the user tells us directly. Clicks and views are \emph{implicit}
+--- we must guess \citep{hu2008}. Since the app shows a short top-$k$ list, we
+care about getting the \emph{order} right, not about predicting the exact
+number of stars.
+
+\section{How Recommendations Are Measured}
+\label{sec:metrics}
+Suppose we show a user a list of $k$ movies and we know which movies the user
+actually watched later (the ``relevant'' ones). Common measures are:
+\begin{itemize}
+  \item \textbf{Precision@$k$}: what fraction of the $k$ shown movies were
+        relevant?
+  \item \textbf{Recall@$k$}: what fraction of all relevant movies did we show?
+  \item \textbf{Hit Rate (HR@$k$)}: did we show at least one relevant movie?
+  \item \textbf{MRR}: how high is the first relevant movie? (1 if at the top,
+        1/2 if second, and so on.)
+  \item \textbf{nDCG@$k$} \citep{jarvelin2002}: like recall, but a hit near the
+        top counts more than a hit near the bottom.
+\end{itemize}
+For example, if we show 10 movies, the user has 4 relevant movies, and 2 of them
+appear in our list, then Precision@10 $=2/10=0.2$ and Recall@10 $=2/4=0.5$.
+Besides accuracy we also check \emph{coverage} (how much of the catalogue ever
+gets recommended), so that the system does not only show the same popular
+blockbusters. These measures are used in Chapter~\ref{ch:eval}.
+
+\section{Related Work}
+\label{sec:related}
+Collaborative filtering started with the GroupLens project \citep{resnick1994}.
+Item-based CF \citep{sarwar2001} made it more stable, and the Netflix Prize made
+matrix factorisation very popular \citep{koren2009,hu2008}. BPR
+\citep{rendle2009} trained models to get the ranking right rather than the
+exact rating. Later, neural networks were used: NCF \citep{he2017}, the YouTube
+recommender \citep{covington2016}, and the two-tower model of \citet{yi2019},
+which we follow. For text, Sentence-BERT \citep{reimers2019}, DPR
+\citep{karpukhin2020} and BGE \citep{xiao2024} made meaning-based search
+practical, and FAISS \citep{johnson2019} and HNSW \citep{malkov2018} made it
+fast. Topic modelling moved from LDA \citep{blei2003} to clustering neural
+embeddings \citep{grootendorst2022}. Most systems use only one of these ideas;
+ours combines four of them in a single application.

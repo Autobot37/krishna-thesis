@@ -1,0 +1,217 @@
+\documentclass[12pt, a4paper, oneside]{Thesis} % Paper size, default font size and one-sided paper
+\usepackage{wrapfig}
+\usepackage{lscape}
+\usepackage{rotating}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{amsmath}
+
+\usepackage{lineno,hyperref}
+\modulolinenumbers[5]
+
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{stackengine}
+\usepackage{url}
+\usepackage{numprint}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{subfigure}
+
+%---------------- packages added for this thesis ----------------
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\definecolor{cblue}{HTML}{DCEBFA}
+\definecolor{cgreen}{HTML}{DDF3E4}
+\definecolor{cyellow}{HTML}{FDF3D2}
+\definecolor{cpurple}{HTML}{ECE6F8}
+\definecolor{cgray}{HTML}{F1F3F5}
+\definecolor{edge}{HTML}{55657A}
+\tikzset{
+  box/.style={draw=edge, rounded corners=3pt, align=center, minimum height=1cm, font=\small, inner sep=4pt},
+  arr/.style={-{Stealth[length=2.2mm]}, draw=edge, thick},
+  neuron/.style={circle, draw=edge, fill=cblue, minimum size=7mm, inner sep=0pt},
+}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vu}{\mathbf{u}}
+\newcommand{\vv}{\mathbf{v}}
+\newcommand{\vq}{\mathbf{q}}
+\newcommand{\vx}{\mathbf{x}}
+\newcommand{\vz}{\mathbf{z}}
+%-----------------------------------------------------------------
+
+\nprounddigits{3}
+\newcolumntype{P}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{M}[1]{>{\centering\arraybackslash}m{#1}}
+
+\setstackEOL{\#}
+\setstackgap{L}{12pt}
+
+\graphicspath{{Pictures/}} % Specifies the directory where pictures are stored
+\usepackage{natbib}
+
+\hypersetup{urlcolor=black, colorlinks=false, pdfborder={0 0 0}}
+
+\thesistitle{A Multi-Strategy Movie Recommendation System: Semantic Search, Two-Tower Collaborative Filtering, Item--Item Similarity and Topic Modeling}
+\supervisor{Dr. Ayaz Ahmad}
+\degree{Dual Degree (B.Tech.\ + M.Tech.)}
+\degreemajor{Mathematics and Computing Technology}
+\authors{Krishna Kumar}
+\rollno{2253001}
+\university{National Institute of Technology Patna}
+\department{Department of Mathematics and Computing Technology}
+\unisite{http://www.nitp.ac.in}
+\depsite{http://www.nitp.ac.in}
+\placeshrt{Patna}
+\placelng{Patna - 800005, India}
+\datesub{December 2026}
+\datesig{December 2026}
+\semsub{Autumn Semester, 2026-27}
+\keywords{Recommender Systems, Neural Networks, Semantic Search, Two-Tower Model, FAISS}
+\coursecd{Master's Thesis\space}
+
+\title{\ttitle} % Defines the thesis title - don't touch this
+\begin{document}
+
+\frontmatter % roman page numbering for the pre-content pages
+
+\setstretch{1.6}
+
+\fancyhead{}
+\rhead{\thepage}
+\lhead{}
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}}
+
+\hypersetup{pdftitle={\ttitle}}
+\hypersetup{pdfauthor=\authornames}
+\hypersetup{pdfkeywords=\keywordnames}
+
+%----------------------------------------------------------------------------------------
+%	TITLE PAGE
+%----------------------------------------------------------------------------------------
+\maketitle
+\clearpage
+
+%----------------------------------------------------------------------------------------
+%	DECLARATION PAGE
+%----------------------------------------------------------------------------------------
+\Declaration{}
+
+%----------------------------------------------------------------------------------------
+%	CERTIFICATE PAGE
+%----------------------------------------------------------------------------------------
+\addtotoc{Certificate}
+\certificate
+\clearpage
+
+%----------------------------------------------------------------------------------------
+%	ABSTRACT PAGE
+%----------------------------------------------------------------------------------------
+\addtotoc{Abstract}
+\abstract
+\setstretch{1.0}
+People look for movies in different ways: some describe what they want in
+words, some want suggestions based on their taste, and some just want to
+browse. No single method handles all of these. This thesis builds a movie
+recommendation system that combines four methods, using about 45{,}000 films
+and 26 million ratings from TheMoviesDataset (MovieLens ratings plus TMDB movie
+information).
+
+The four methods are: (i) \emph{semantic search}, which uses a Transformer
+text model to find movies whose description matches the meaning of a typed
+query, made fast with the FAISS library; (ii) a \emph{two-tower neural network}
+that learns what each user likes from their ratings; (iii) \emph{item--item
+similarity}, which gives ``because you watched'' lists based on what other
+viewers rated; and (iv) \emph{topic grouping} with $K$-means, which sorts the
+movies into themes for browsing.
+
+The thesis first explains the basic ideas (vectors, neural networks and
+Transformers), then each method step by step. All four methods rely on the same
+simple measure, cosine similarity between vectors, so one small web service
+(FastAPI) can run all of them together.
+
+\textbf{Keywords:} \keywordnames
+\clearpage
+
+%----------------------------------------------------------------------------------------
+%	ACKNOWLEDGEMENTS
+%----------------------------------------------------------------------------------------
+\setstretch{1.3}
+\acknowledgements{
+I would like to express my sincere gratitude to my supervisor,
+\textbf{Dr.\ Ayaz Ahmad}, for his guidance, patience and constructive feedback
+throughout this work. His suggestions shaped both the technical direction and
+the presentation of this thesis.
+
+I thank the faculty and staff of the Department of Mathematics and Computing
+Technology, National Institute of Technology Patna, for providing the
+facilities and a stimulating academic environment, and my classmates and
+friends for many helpful discussions on machine learning and recommender
+systems.
+
+I am grateful to the GroupLens research group for the MovieLens data, to the
+TMDB community for the movie metadata, and to the developers of the open-source
+libraries on which this work is built, in particular PyTorch, FAISS,
+scikit-learn, Sentence-Transformers and FastAPI.
+
+Finally, I thank my family for their constant encouragement and support.
+
+\vspace{1cm}
+\hfill Krishna Kumar
+}
+\clearpage
+
+%----------------------------------------------------------------------------------------
+%	LIST OF CONTENTS/FIGURES/TABLES PAGES
+%----------------------------------------------------------------------------------------
+\pagestyle{fancy}
+
+\lhead{\emph{Contents}}
+\setcounter{tocdepth}{0}
+\tableofcontents
+
+\clearpage
+%----------------------------------------------------------------------------------------
+%	THESIS CONTENT - CHAPTERS
+%----------------------------------------------------------------------------------------
+\makeatletter
+\renewcommand{\@makechapterhead}[1]{%
+  \vspace*{0pt}{\parindent\z@\raggedright\normalfont
+  \huge\bfseries\@chapapp\space\thechapter\par\nobreak\vspace{8pt}%
+  \Huge\bfseries #1\par\nobreak\vspace{24pt}}}
+\makeatother
+\mainmatter
+\setstretch{1.1}
+\setlength{\parskip}{1.0ex plus0.3ex minus0.2ex}
+\pagestyle{fancy}
+
+\input{Chapters/ch1_introduction}
+\input{Chapters/ch2_background}
+\input{Chapters/ch4_data}
+\input{Chapters/ch5_methods}
+\input{Chapters/ch6_system}
+\input{Chapters/ch7_evaluation}
+\input{Chapters/ch8_conclusion}
+
+
+\backmatter
+
+%----------------------------------------------------------------------------------------
+%	BIBLIOGRAPHY
+%----------------------------------------------------------------------------------------
+\label{Bibliography}
+\lhead{\emph{Bibliography}}
+\setstretch{1.0}\small
+\bibliographystyle{apalike}
+\bibliography{Bibliography}
+
+\end{document}

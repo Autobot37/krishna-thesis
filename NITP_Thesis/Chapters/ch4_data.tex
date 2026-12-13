@@ -1,0 +1,111 @@
+\chapter{Dataset and Pre-processing}
+\label{ch:data}
+\lhead{Chapter \thechapter. \emph{Dataset and Pre-processing}}
+
+\section{TheMoviesDataset}
+The system is built on \emph{TheMoviesDataset}, a public collection that joins
+the full MovieLens rating log \citep{harper2015} with movie metadata from The
+Movie Database (TMDB). Table~\ref{tab:files} lists the four files used.
+
+\begin{table}[!htb]
+\centering
+\caption{Source files of TheMoviesDataset used in this work.}
+\label{tab:files}
+\small
+\begin{tabularx}{\textwidth}{@{}lrX@{}}
+\toprule
+File & Rows & Content \\
+\midrule
+\texttt{movies\_metadata.csv} & 45{,}466 & title, overview, genres (JSON), release date, runtime, vote count and average, poster path, TMDB id \\
+\texttt{keywords.csv}         & 46{,}419 & JSON list of TMDB keyword phrases per movie \\
+\texttt{links.csv}            & $\approx$45{,}800 & mapping MovieLens \texttt{movieId} $\leftrightarrow$ \texttt{tmdbId} / \texttt{imdbId} \\
+\texttt{ratings.csv}          & 26{,}024{,}289 & (\texttt{userId}, \texttt{movieId}, rating 0.5--5, timestamp) from 270{,}896 users \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Statistics and Sparsity}
+With $M\approx2.71\times10^5$ users and $N\approx4.5\times10^4$ movies the rating
+matrix has about $1.2\times10^{10}$ cells, of which only $2.6\times10^7$ are
+observed:
+\begin{equation}
+  \text{density}(R)=\frac{2.6\times10^{7}}{2.71\times10^{5}\times4.5\times10^{4}}\approx0.21\%.
+\end{equation}
+In other words, more than 99.8\% of the table is empty. An empty cell does not
+mean the user disliked the movie --- most likely they have simply never seen
+it. Imagine a giant spreadsheet in which only about 2 cells out of every 1{,}000
+are filled in: that is the main difficulty of collaborative filtering, and it is
+the reason we use the two-tower model and the ``shrinkage'' trick of
+Chapter~\ref{ch:methods}.
+
+Ratings are also highly skewed. A small ``head'' of blockbusters receives a
+large share of all ratings, while most of the catalogue forms a ``long tail''
+with only a handful of ratings each. This matters because rarely rated movies
+are exactly where content (the text description) helps most, and because a
+careless training method would learn to recommend only the popular head.
+
+
+\section{Cleaning and Merging}
+The raw CSV files contain several well-known problems that must be fixed before
+any modelling. The pipeline performs the following steps:
+\begin{enumerate}
+  \item \textbf{Type-safe identifiers.} A few rows of \texttt{movies\_metadata}
+        contain malformed ids (e.g.\ dates in the id column). Ids are parsed to
+        integers and invalid rows are dropped.
+  \item \textbf{JSON parsing.} Genres and keywords are stored as stringified
+        Python lists of dictionaries. They are parsed safely and flattened to
+        lists of names, e.g.\ \texttt{["Drama", "Crime"]}.
+  \item \textbf{De-duplication.} Duplicate TMDB ids are removed, keeping the
+        record with the most complete metadata.
+  \item \textbf{Joining.} Metadata, keywords and links are joined on
+        \texttt{tmdbId}; ratings are mapped from MovieLens \texttt{movieId} to
+        \texttt{tmdbId} through \texttt{links.csv}. Ratings for movies without
+        metadata are discarded.
+  \item \textbf{Index remapping.} Users and movies receive contiguous integer
+        indices $0,\dots,M-1$ and $0,\dots,N-1$, which are required by embedding
+        tables and sparse matrices.
+  \item \textbf{Persistence.} The result is written as two Parquet tables: a
+        \emph{catalogue table} (one row per movie) and an \emph{interaction
+        table} (one row per rating).
+\end{enumerate}
+
+\section{Document Construction}
+Each movie $m_i$ receives a text document $t_i$ that is the input of the
+semantic encoder. It concatenates the most informative fields:
+\begin{center}
+\fbox{\parbox{0.9\textwidth}{\small\ttfamily
+Title: <title>. Genres: <g1, g2, ...>.\\
+Overview: <overview text>.\\
+Keywords: <k1, k2, k3, ...>}}
+\end{center}
+Including genres and keywords improves retrieval for short or vague overviews,
+because the keywords often name the themes (``time travel'', ``heist'',
+``coming of age'') that users type in queries. Documents are truncated to the
+encoder's maximum sequence length of 512 tokens, which in practice is rarely
+reached.
+
+\section{Training and Evaluation Splits}
+To avoid information leakage, interactions are split by \emph{time} per user:
+for each user the most recent interactions form the test set, the preceding
+ones the validation set, and the rest the training set (leave-last-out). This
+simulates the real deployment situation, in which a model trained on the past
+must predict the future. Figure~\ref{fig:pipeline} summarises the complete
+data pipeline.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[node distance=0.5cm and 0.4cm]
+  \node[box,fill=cblue,text width=2.3cm] (m) {movies\_\\metadata.csv};
+  \node[box,fill=cblue,text width=2.3cm,right=of m] (k) {keywords.csv};
+  \node[box,fill=cblue,text width=2.3cm,right=of k] (l) {links.csv};
+  \node[box,fill=cblue,text width=2.3cm,right=of l] (r) {ratings.csv};
+  \node[box,fill=cgray,text width=11.8cm,below=0.9cm of $(k)!0.5!(l)$] (clean) {Clean \& merge: type-safe ids, JSON parsing, de-duplication, join on \texttt{tmdbId}, index remapping};
+  \node[box,fill=cgreen,text width=5.2cm,below=0.9cm of clean.south west,anchor=north west] (cat) {Catalogue table (Parquet)\\ $\to$ documents $t_i$, item features};
+  \node[box,fill=cgreen,text width=5.2cm,below=0.9cm of clean.south east,anchor=north east] (int) {Interaction table (Parquet)\\ $\to$ time-based train/val/test split};
+  \foreach \n in {m,k,l,r} \draw[arr] (\n.south) -- (\n.south |- clean.north);
+  \draw[arr] (cat.north |- clean.south) -- (cat.north);
+  \draw[arr] (int.north |- clean.south) -- (int.north);
+\end{tikzpicture}
+\caption{Data pipeline from raw CSV files to the unified corpus.}
+\label{fig:pipeline}
+\end{figure}
